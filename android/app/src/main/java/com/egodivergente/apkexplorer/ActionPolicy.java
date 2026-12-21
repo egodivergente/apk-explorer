@@ -1,0 +1,161 @@
+package com.egodivergente.apkexplorer;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+public final class ActionPolicy {
+    private static final Pattern RISK = Pattern.compile("\\b(delete|remove|erase|clear|reset|purchase|buy|pay|subscribe|send|submit|generate|order|confirm|accept|allow|install|uninstall|logout|save|publish|upload|move|rename|create|add|import|export|download|share|edit|eliminar|borrar|vaciar|restablecer|comprar|pagar|suscribir\\w*|enviar|generar|confirmar|aceptar|permitir|instalar|desinstalar|guardar|publicar|subir|mover|renombrar|crear|anadir|agregar|importar|exportar|descargar|compartir|editar|transfer\\w*)\\b");
+    /**
+     * Second layer added in 0.4.0. These verbs were observed (or are likely) to change state, selection,
+     * accounts or attached content even when no explicit "confirm" step follows.
+     */
+    private static final Pattern RISK_EXTRA = Pattern.compile("\\b(favorite|favorito|favoritos|unfavorite|like|me gusta|star|estrella|destacar|fijar|pin|upscale|escalar|mejorar|enhance|procesar|process|convertir|convert|ejecutar|run|iniciar|start|analizar|analyze|transcribir|transcribe|traducir|translate|renderizar|render|animar|animate|regenerar|regenerate|reintentar|retry|copiar|copy|pegar|paste|duplicar|duplicate|clonar|fusionar|merge|cortar|cut|recortar|trim|rotar|rotate|girar|ocultar|hide|esconder|mostrar oculto|aumentar|reducir|disminuir|incrementar|decrementar|increase|decrease|restaurar|restore|nueva|nuevo|new|conectar|connect|desconectar|disconnect|vincular|autorizar|authorize|abrir flow|abrir en|open in|nueva conversacion|nuevo chat|new chat|new conversation|cambiar|change|modificar|modify|cerrar (la )?conversacion|archivar|archive|responder|reply|respond|preguntar|ask|parar|detener|stop|interrumpir|pausar|pause|razonamiento|reasoning|temperatura|temperature|hacer (una )?foto|tomar (una )?foto|take (a )?photo|camara|camera|grabar|record|dictar|hablar|voz|voice|microfono|escanear|scan|linterna|quitar|quita|retirar|trash|papelera|bin|discard|descartar|cancel subscription|cancelar suscripcion|sign ?out|sign ?in|sign ?up|log ?out|log ?in|logout|cerrar sesion|iniciar sesion|registrar\\w*|salir|exit|mark all|select all|unselect|deselect|marcar|desmarcar|seleccionar|deseleccionar|adjuntar|attach|al agente|to agent|usar en|use in|enviar a|send to|publicar|post|comment\\w*|comentar|pedir|solicitar|request|apply|aplicar|update|actualizar|renovar|renew|top ?up|recargar|checkout|pagos?|payment|unirse|join|follow|seguir|invite|invitar|call|llamar|dial|sms|emergencia|emergency|factory|fabrica|wipe|formatear|format|permisos?|permission|grant|otorgar|bloquear|block|report|reportar|denunciar)\\b");
+    /** "Ámbito: Global", "Modo: Medio": a control that shows its current value is a setting selector. */
+    /** "Ver proyectos en lista/cuadrícula": persistent layout preference, not content. */
+    private static final Pattern VIEW_MODE = Pattern.compile("\\b(ver|mostrar|show|view|cambiar a)\\b.*\\b(lista|cuadricula|grid|list|tarjetas|cards|compacto|compact)\\b");
+    private static final Pattern SELECTOR = Pattern.compile("^[^:]{2,45}:\\s+\\S.*");
+    private static final Pattern SENSITIVE_SETTING = Pattern.compile("\\b(wi-?fi|bluetooth|modo avion|airplane|nfc|ubicacion|location|brillo|brightness|volumen|volume|biometri\\w*|huella|fingerprint|pin|contrasena|password|clave)\\b");
+
+    public static boolean allowed(String label) { return blockReason(label) == null; }
+
+    /** @return null when the label may be clicked, otherwise a short human reason for skipping it. */
+    public static String blockReason(String label) {
+        String s = Normalizer.normalize(label == null ? "" : label, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).trim();
+        if (s.isEmpty()) return "sin etiqueta";
+        if (s.equals("+")) return "acción de añadir";
+        if (VIEW_MODE.matcher(s).find()) return "cambio de vista (preferencia de la app)";
+        if (SELECTOR.matcher(s).matches()) return "selector de ajuste (etiqueta: valor)";
+        if (RISK.matcher(s).find() || RISK_EXTRA.matcher(s).find()) return "acción sensible";
+        if (SENSITIVE_SETTING.matcher(s).find()) return "ajuste sensible";
+        return null;
+    }
+    public static String html(String s) { return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;"); }
+    public static String identity(String label) {
+        String s=Normalizer.normalize(label,Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim();
+        return String.join(" ",new java.util.LinkedHashSet<>(java.util.Arrays.asList(s.split("\\s+"))));
+    }
+    public static int priority(String label, boolean bottomTab) {
+        String s=identity(label);
+        if(bottomTab || s.matches("(inicio|home|lienzo|canvas|modelos|models|biblioteca|library|biblio|galeria|gallery|proyectos|projects|agente|agent|explorar|explore)( .*)?"))return 0;
+        if(s.matches(".*(detalle del error|error details|ocultar detalle|hide details).*"))return 90;
+        if(s.matches("(cancelar|cancel|cerrar|close|atras|back)( .*)?"))return 80;
+        if(s.contains("ajustes")||s.contains("settings"))return 40;
+        return 20;
+    }
+
+    // ---------- contract shared with the archive validator (paths and sizes of an exported ZIP) ----------
+    public static final int MAX_ROUTE_STEPS = 160;
+    public static final int MAX_JSON_BYTES = 1000000;
+    private static final Pattern ENTRY = Pattern.compile("screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\\.(png|xml)|screen-[0-9]{4}\\.(png|xml)");
+    private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+");
+
+    public static boolean validPackage(String pkg) { return pkg != null && pkg.length() <= 255 && PACKAGE.matcher(pkg).matches(); }
+
+    /** Screenshot/hierarchy entries the engine may put in an export; everything else in its folder is ignored. */
+    public static boolean exportableEntry(String name) { return name != null && !name.contains("..") && ENTRY.matcher(name).matches(); }
+
+    /** Checks a saved route before anything is replayed; throws with a human reason. */
+    public static org.json.JSONObject parsePlan(String plan, String expectedPackage) {
+        if (plan == null || plan.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_JSON_BYTES) throw new IllegalArgumentException("Recorrido demasiado grande");
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(plan);
+            String pkg = o.getString("package");
+            if (!validPackage(pkg) || (expectedPackage != null && !expectedPackage.equals(pkg))) throw new IllegalArgumentException("Paquete inválido");
+            if (o.getInt("schema") != 1) throw new IllegalArgumentException("Recorrido incompatible");
+            if (!o.optString("mode", "explore").equals("explore")) throw new IllegalArgumentException("Una observación manual no tiene recorrido que repetir");
+            Object truncated = o.opt("truncated");
+            if (truncated != null && !Boolean.FALSE.equals(truncated)) throw new IllegalArgumentException("Recorrido truncado: no se puede repetir completo");
+            org.json.JSONArray steps = o.getJSONArray("steps");
+            if (steps.length() == 0) throw new IllegalArgumentException("Recorrido vacío");
+            if (steps.length() > MAX_ROUTE_STEPS) throw new IllegalArgumentException("Recorrido de más de " + MAX_ROUTE_STEPS + " pasos");
+            for (int i = 0; i < steps.length(); i++) {
+                org.json.JSONObject step = steps.getJSONObject(i);
+                String kind = step.getString("kind");
+                if (!kind.equals("back") && !kind.equals("click") && !kind.equals("restart") && !kind.equals("scroll")) throw new IllegalArgumentException("Acción desconocida en paso " + i);
+                if (kind.equals("click")) { step.getString("label"); step.getString("resource_id"); step.getString("class"); }
+            }
+            return o;
+        } catch (org.json.JSONException e) { throw new IllegalArgumentException("Recorrido incompatible"); }
+    }
+
+    // ---------- privacy ----------
+    /** Text and description of password or editable nodes never leave the device. */
+    public static String mask(String value, boolean password, boolean editable) {
+        if (value == null || value.isEmpty()) return "";
+        return password || editable ? "[oculto]" : value;
+    }
+
+    /** Areas to black out in a screenshot: every text field or password field of the audited app. */
+    public static List<int[]> privateRects(List<UiNode> nodes) {
+        List<int[]> out = new ArrayList<>();
+        for (UiNode n : nodes) if ((n.password || n.editable) && n.width() > 0 && n.height() > 0) out.add(new int[]{n.left, n.top, n.right, n.bottom});
+        return out;
+    }
+
+    // ---------- live checks before acting ----------
+    /** Why the live node no longer is the control that was chosen, or null when it still may be clicked. */
+    public static String revalidate(UiNode chosen, UiNode live, String livePackage, String pkg, boolean windowActive) {
+        if (live == null) return "el control desapareció";
+        if (!pkg.equals(livePackage)) return "el control ya no pertenece a la app";
+        if (!windowActive) return "la ventana del control ya no está activa";
+        if (!live.visible || !live.enabled || !live.clickable) return "el control ya no está disponible";
+        if (live.editable || live.password) return "el control es un campo de texto";
+        if (!identity(live.label).equals(identity(chosen.label)) || !live.cls.equals(chosen.cls) || !nz(live.resId).equals(nz(chosen.resId))) return "el control cambió";
+        if (!allowed(live.label)) return "el control cambió a una acción no permitida";
+        return null;
+    }
+    private static String nz(String s) { return s == null ? "" : s; }
+
+    // ---------- manual observation of the physical display ----------
+    public static final class Win {
+        public static final int APPLICATION = 1, INPUT_METHOD = 2, SYSTEM = 3, ACCESSIBILITY_OVERLAY = 4;
+        public String pkg = ""; public int type = APPLICATION, layer; public boolean active, focused;
+        public int left, top, right, bottom;
+        public Win() {}
+        public Win(String pkg, int type, int layer, boolean active, int l, int t, int r, int b) { this.pkg = pkg; this.type = type; this.layer = layer; this.active = active; left = l; top = t; right = r; bottom = b; }
+        long area() { return Math.max(0, right - left) * (long) Math.max(0, bottom - top); }
+    }
+
+    /** Null when the audited app is the active top app and nothing foreign covers it; otherwise why it can't be captured. */
+    public static String observeBlock(List<Win> windows, String pkg) {
+        Win topApp = null, ownTop = null; boolean ownActive = false;
+        for (Win w : windows) {
+            if (w.type == Win.APPLICATION && (topApp == null || w.layer > topApp.layer)) topApp = w;
+            if (pkg.equals(w.pkg)) { ownActive |= w.active || w.focused; if (ownTop == null || w.layer > ownTop.layer) ownTop = w; }
+        }
+        if (ownTop == null) return "la app objetivo no está en pantalla";
+        if (topApp != null && !pkg.equals(topApp.pkg)) return "otra app está delante (" + topApp.pkg + ")";
+        for (Win w : windows)
+            if (!pkg.equals(w.pkg) && w.layer > ownTop.layer && w.type != Win.ACCESSIBILITY_OVERLAY && overlap(w, ownTop) > 0.4 * Math.max(1, ownTop.area()))
+                return "la app está tapada por " + (w.pkg.isEmpty() ? "otra ventana" : w.pkg);
+        if (!ownActive) return "la app objetivo no está activa";
+        return null;
+    }
+
+    /** Foreign windows above the audited app (status bar, keyboard, heads-up notifications): blacked out in the capture. */
+    public static List<int[]> foreignOverlays(List<Win> windows, String pkg) {
+        int lowest = Integer.MAX_VALUE;
+        for (Win w : windows) if (pkg.equals(w.pkg)) lowest = Math.min(lowest, w.layer);
+        List<int[]> out = new ArrayList<>();
+        for (Win w : windows) if (!pkg.equals(w.pkg) && w.layer > lowest && w.area() > 0) out.add(new int[]{w.left, w.top, w.right, w.bottom});
+        return out;
+    }
+
+    /** Same windows (package, type, layer, bounds) in both looks; order does not matter. Used to reject a screenshot taken while the screen changed. */
+    public static boolean sameLayout(List<Win> before, List<Win> after) {
+        if (before.size() != after.size()) return false;
+        List<String> x = new ArrayList<>(), y = new ArrayList<>();
+        for (Win w : before) x.add(layoutKey(w));
+        for (Win w : after) y.add(layoutKey(w));
+        java.util.Collections.sort(x); java.util.Collections.sort(y);
+        return x.equals(y);
+    }
+    private static String layoutKey(Win w) { return w.pkg + "|" + w.type + "|" + w.layer + "|" + w.left + "," + w.top + "," + w.right + "," + w.bottom; }
+
+    private static long overlap(Win a, Win b) {
+        long w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        return w > 0 && h > 0 ? w * h : 0;
+    }
+}

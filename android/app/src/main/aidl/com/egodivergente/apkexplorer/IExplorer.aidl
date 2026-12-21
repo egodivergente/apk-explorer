@@ -1,0 +1,15 @@
+package com.egodivergente.apkexplorer;
+import android.os.ParcelFileDescriptor;
+interface IExplorer {
+    void destroy() = 16777114;
+    String start(String packageName, int maxScreens) = 0;
+    String status() = 1;
+    void stop() = 2;
+    ParcelFileDescriptor exportZip() = 3;
+    String replay(String plan) = 4;
+    String resume(String packageName, int maxScreens) = 5;
+    String resumable() = 6;
+    String startObserve(String packageName, int maxScreens) = 7;
+    String capture() = 8;
+    String statusData() = 9;
+}

@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+def revision = providers.gradleProperty('explorerRevision').getOrElse('local')
+android {
+    namespace 'com.egodivergente.apkexplorer'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.egodivergente.apkexplorer'; minSdk 34; targetSdk 35
+        versionCode 6; versionName '0.5.0-preview'
+        buildConfigField 'String', 'SOURCE_REVISION', '"' + revision.replaceAll('[^A-Za-z0-9._-]', '') + '"'
+    }
+    buildFeatures { aidl true; buildConfig true }
+    lint { textReport true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
