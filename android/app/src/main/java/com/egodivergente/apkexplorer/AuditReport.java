@@ -122,7 +122,7 @@ public final class AuditReport {
     }
 
     public static String html(ExplorationModel m, Meta meta) {
-        StringBuilder h = new StringBuilder("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#101115;color:#e8e9f0;font:15px sans-serif;padding:20px}img{max-width:100%;max-height:70vh;border-radius:14px}article{display:inline-block;vertical-align:top;width:230px;margin:10px}h2{font-size:15px;margin:6px 0}a{color:#c9bdff}small{color:#a2a6b5}</style><h1>APK Explorer</h1><p>");
+        StringBuilder h = new StringBuilder("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#171a20;color:#e8e9f0;font:15px sans-serif;padding:20px}img{max-width:100%;max-height:70vh;border-radius:14px}article{display:inline-block;vertical-align:top;width:230px;margin:10px}h2{font-size:15px;margin:6px 0}a{color:#d9b98a}small{color:#a3a9b4}</style><h1>APK Explorer</h1><p>");
         h.append(ActionPolicy.html(meta.pkg)).append(" · ").append(ActionPolicy.html(meta.status)).append(" · ").append(m.capturedCount()).append(" capturas únicas · ").append(m.duplicateObservations).append(" repeticiones descartadas · ver REPORT.md</p>");
         Map<String, List<ExplorationModel.Screen>> bySection = new LinkedHashMap<>();
         for (ExplorationModel.Screen x : m.screens.values()) if (x.captured) bySection.computeIfAbsent(x.section.isEmpty() ? "general" : x.section, k -> new ArrayList<>()).add(x);

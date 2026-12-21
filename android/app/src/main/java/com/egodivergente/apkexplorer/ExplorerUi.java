@@ -26,7 +26,7 @@ final class ExplorerUi {
     private final File archive,reference;
     private final Events events;
     private TextView status;
-    private final int bg=0xff101115,surface=0xff1b1d24,muted=0xffa2a6b5,accent=0xffc9bdff;
+    private final int bg=0xff171a20,surface=0xff1f242c,muted=0xffa3a9b4,accent=0xffd9b98a;
     ExplorerUi(Activity a,String page,String pkg,int limit,boolean active,boolean connected,String connectionLabel,File archive,File reference,String resumeInfo,String mode,String message,Events events){
         this.a=a;this.page=page;this.pkg=pkg;this.limit=limit;this.active=active;this.connected=connected;this.connectionLabel=connectionLabel;this.archive=archive;this.reference=reference;this.resumeInfo=resumeInfo;this.mode=mode;this.message=message;this.events=events;
     }

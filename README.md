@@ -17,7 +17,7 @@ Hay dos formas de usarlo:
 
 **La APK está en [Releases](https://github.com/egodivergente/apk-explorer/releases).** Requiere Android 14 o superior y Shizuku. Google Play: próximamente.
 
-> **Estado:** versión preliminar (0.5.0-preview). Cubre parte de cada app, no toda: las pantallas con Canvas, juegos, gestos especiales o contenido dependiente del servidor pueden necesitar recorridos propios. Las capturas pueden mostrar datos privados: revísalas antes de compartirlas.
+> **Estado:** versión preliminar (0.5.1-preview). Cubre parte de cada app, no toda: las pantallas con Canvas, juegos, gestos especiales o contenido dependiente del servidor pueden necesitar recorridos propios. Las capturas pueden mostrar datos privados: revísalas antes de compartirlas.
 
 ## Mejor con NoteShot
 

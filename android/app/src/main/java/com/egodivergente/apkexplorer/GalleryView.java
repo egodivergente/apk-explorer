@@ -16,7 +16,7 @@ import org.json.*;
 
 /** Native gallery that reads screenshots straight from the ZIP, one at a time. */
 public final class GalleryView {
-    static final int BG=0xff101115, SURFACE=0xff1b1d24, MUTED=0xffa2a6b5, ACCENT=0xffc9bdff, ERROR=0xffffb4ab;
+    static final int BG=0xff171a20, SURFACE=0xff1f242c, MUTED=0xffa3a9b4, ACCENT=0xffd9b98a, ERROR=0xffffb4ab;
 
     static final class Shot {
         final int index; final String image, title, section;

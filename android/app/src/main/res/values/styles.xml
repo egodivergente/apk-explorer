@@ -1,11 +1,11 @@
 <resources>
     <style name="ExplorerTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#C9BDFF</item>
-        <item name="android:windowBackground">#101115</item>
-        <item name="android:colorBackground">#101115</item>
-        <item name="android:statusBarColor">#101115</item>
-        <item name="android:navigationBarColor">#101115</item>
+        <item name="android:colorAccent">#D9B98A</item>
+        <item name="android:windowBackground">#171A20</item>
+        <item name="android:colorBackground">#171A20</item>
+        <item name="android:statusBarColor">#171A20</item>
+        <item name="android:navigationBarColor">#171A20</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

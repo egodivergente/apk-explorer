@@ -819,7 +819,7 @@ public final class Engine implements Runnable {
         agent.put("route",plan).put("route_truncated",truncated).put("route_total_steps",route.length()).put("coverage_complete",false);
         if(replay!=null){
             agent.put("states",new JSONArray(replayStates)).put("edges",new JSONArray());
-            StringBuilder html=new StringBuilder("<!doctype html><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#101115;color:#e8e9f0;font:16px sans-serif;padding:20px}img{max-width:100%;max-height:75vh;border-radius:16px}article{display:inline-block;margin:12px}a{color:#c9bdff}</style><h1>APK Explorer · repetición</h1><p>").append(ActionPolicy.html(pkg)).append("</p>");
+            StringBuilder html=new StringBuilder("<!doctype html><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#171a20;color:#e8e9f0;font:16px sans-serif;padding:20px}img{max-width:100%;max-height:75vh;border-radius:16px}article{display:inline-block;margin:12px}a{color:#d9b98a}</style><h1>APK Explorer · repetición</h1><p>").append(ActionPolicy.html(pkg)).append("</p>");
             for(int i=0;i<replayStates.size();i++){String image=replayStates.get(i).getString("image");html.append("<article><h2>").append(i+1).append("</h2><a href='").append(image).append("'><img src='").append(image).append("'></a></article>");}
             out.put("index.html",html.toString().getBytes(StandardCharsets.UTF_8));
         }else{

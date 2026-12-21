@@ -325,7 +325,7 @@ final class ExportReview {
 
     // ---------- interface ----------
 
-    private static final int BG=0xff101115, SURFACE=0xff1b1d24, RAISED=0xff252833, MUTED=0xffa2a6b5, ACCENT=0xffc9bdff, WARN=0xffffb4a8;
+    private static final int BG=0xff171a20, SURFACE=0xff1f242c, RAISED=0xff2a303a, MUTED=0xffa3a9b4, ACCENT=0xffd9b98a, WARN=0xffffb4a8;
 
     /** Call on the UI thread. {@code cb} runs on the UI thread with a new, verified ZIP in the cache dir that the caller owns. */
     static void show(Activity a,File source,Callback cb){new Screen(a,source,cb).open();}
@@ -371,7 +371,7 @@ final class ExportReview {
             frame.addView(list,new LinearLayout.LayoutParams(-1,0,1));
 
             tech=new Switch(a);tech.setText("Incluir árboles y recorrido (pueden contener texto privado)");tech.setTextColor(Color.WHITE);tech.setTextSize(15);tech.setMinHeight(dp(56));
-            tech.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));tech.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0x66c9bdff,RAISED}));
+            tech.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));tech.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0x66d9b98a,RAISED}));
             tech.setEnabled(false);frame.addView(tech,new LinearLayout.LayoutParams(-1,-2));
             tech.setOnCheckedChangeListener((v,on)->{technical=on;refresh();});
             note=text(frame,"",13,MUTED);note.setVisibility(View.GONE);

@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><package android:name="moe.shizuku.privileged.api"/></queries>
-    <application android:label="APK Explorer" android:theme="@style/ExplorerTheme" android:allowBackup="false" android:supportsRtl="true" android:icon="@drawable/icon">
+    <application android:label="APK Explorer" android:theme="@style/ExplorerTheme" android:allowBackup="false" android:supportsRtl="true" android:icon="@mipmap/ic_launcher">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
