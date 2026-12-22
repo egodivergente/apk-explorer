@@ -5,7 +5,7 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId 'com.egodivergente.apkexplorer'; minSdk 34; targetSdk 35
-        versionCode 7; versionName '0.5.1-preview'
+        versionCode 8; versionName '0.5.2-preview'
         buildConfigField 'String', 'SOURCE_REVISION', '"' + revision.replaceAll('[^A-Za-z0-9._-]', '') + '"'
     }
     buildFeatures { aidl true; buildConfig true }

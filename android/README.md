@@ -7,9 +7,9 @@ Todo es local: sin cuenta y sin servidores.
 
 **Requisitos:** Android 14 o superior (minSdk 34) y Shizuku en marcha.
 
-## Funciones (0.5.1-preview)
+## Funciones (0.5.2-preview)
 
-Resumen del código fuente actual (versionName `0.5.1-preview`, versionCode 7).
+Resumen del código fuente actual (versionName `0.5.2-preview`, versionCode 8).
 Esta sección describe las funciones y sus límites. La verificación de cada compilación
 se documenta por separado.
 
