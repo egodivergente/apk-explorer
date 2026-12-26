@@ -97,7 +97,23 @@ public class SessionStoreTest {
         assertEquals(4,new SessionStore(files).list().size());
     }
 
-        @Test public void tamperedStoredArchiveIsDropped()throws Exception{
+    @Test public void wipeRemovesSessionsReferenceAndLegacyFiles()throws Exception{
+        File files=tmp.newFolder();
+        ArchiveFixtures.valid(new File(files,"inspection.zip"),"com.example.a");
+        ArchiveFixtures.valid(new File(files,"baseline.zip"),"com.example.a");
+        File other=new File(files,"other.txt");Files.write(other.toPath(),"x".getBytes());
+        SessionStore store=new SessionStore(files);
+        store.migrateLegacy();store.setReference(importValid(store,"com.example.b"));
+        store.wipe();
+        assertTrue(store.list().isEmpty());assertNull(store.latest());assertNull(store.reference());
+        assertFalse(new File(files,"inspection.zip").exists());assertFalse(new File(files,"baseline.zip").exists());
+        assertTrue("only what the app saved is removed",other.exists());
+        SessionStore again=new SessionStore(files);again.migrateLegacy();
+        assertTrue(again.list().isEmpty());
+        importValid(again,"com.example.a");assertEquals(1,again.list().size());
+    }
+
+    @Test public void tamperedStoredArchiveIsDropped()throws Exception{
         File files=tmp.newFolder();SessionStore store=new SessionStore(files);
         File a=importValid(store,"com.example.a");
         Files.write(a.toPath(),"roto".getBytes());

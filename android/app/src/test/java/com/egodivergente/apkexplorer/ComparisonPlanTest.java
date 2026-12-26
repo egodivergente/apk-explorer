@@ -38,7 +38,7 @@ public class ComparisonPlanTest {
         after.getJSONObject("environment").put("font_scale","1.3");after.put("app_version","2.0");
         ComparisonView.Plan p=ComparisonView.plan(before,after);
         assertEquals(1,p.pairs.size());
-        assertTrue(p.warnings.toString(),p.warnings.stream().anyMatch(w->w.contains("font_scale")));
+        assertTrue(p.warnings.toString(),p.warnings.stream().anyMatch(w->w.contains("tamaño de letra")));
         assertTrue(p.warnings.toString(),p.warnings.stream().anyMatch(w->w.startsWith("Versión distinta")));
     }
 
@@ -54,7 +54,7 @@ public class ComparisonPlanTest {
         after.getJSONObject("environment").put("density_dpi",480);
         ComparisonView.Plan p=ComparisonView.plan(before,after);
         assertTrue(p.manual);assertTrue(p.pairs.isEmpty());
-        assertTrue(p.warnings.stream().anyMatch(w->w.contains("density_dpi")));
+        assertTrue(p.warnings.stream().anyMatch(w->w.contains("densidad")));
     }
 
     @Test public void observeCapturesRequireManualPairing()throws Exception{

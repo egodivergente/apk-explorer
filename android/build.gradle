@@ -1,7 +1,14 @@
-plugins { id 'com.android.application' version '8.7.3' apply false }
+plugins { id 'com.android.application' version '8.9.1' apply false }
+
+// Quick check of a change: unit tests, lint and debug APK.
 tasks.register('verifyExplorer') {
     dependsOn ':app:testDebugUnitTest', ':app:lintDebug', ':app:assembleDebug'
 }
+// Bundle for Google Play.
 tasks.register('ciRelease') {
-    dependsOn ':app:testDebugUnitTest', ':app:lintDebug', ':app:assembleRelease'
+    dependsOn ':app:testDebugUnitTest', ':app:lintRelease', ':app:bundleRelease'
+}
+// APK for GitHub.
+tasks.register('ciReleaseApk') {
+    dependsOn ':app:testDebugUnitTest', ':app:lintRelease', ':app:assembleRelease'
 }

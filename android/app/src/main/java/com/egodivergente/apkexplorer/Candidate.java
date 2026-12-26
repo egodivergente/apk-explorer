@@ -40,14 +40,14 @@ public final class Candidate {
             if (c.label.isEmpty()) c.key = "?" + ScreenSignature.shortClass(c.cls) + "@" + (n.left / 48) + "," + (n.top / 48);
             if (!seen.add(c.key)) continue;
             boolean scrim = n.width() * (long) n.height() > 0.85 * screenW * (long) screenH && n.scrollable == false && c.label.isEmpty();
-            if (n.editable || n.password) c.skipReason = "campo de texto";
-            else if (n.toggleControl) c.skipReason = "interruptor o control de ajuste";
-            else if (scrim) c.skipReason = "capa de fondo";
-            else if (n.checkableSub && !chipRow(nodes, n)) c.skipReason = "interruptor o casilla (cambia un ajuste)";
-            else if (messaging && c.label.trim().split("\\s+").length >= 3 && n.top > 0.09 * screenH) c.skipReason = "posible mensaje o sugerencia (pantalla de chat): " + clip(c.label);
+            if (n.editable || n.password) c.skipReason = Txt.t("campo de texto","text field");
+            else if (n.toggleControl) c.skipReason = Txt.t("interruptor o control de ajuste","switch or setting control");
+            else if (scrim) c.skipReason = Txt.t("capa de fondo","backdrop");
+            else if (n.checkableSub && !chipRow(nodes, n)) c.skipReason = Txt.t("interruptor o casilla (cambia un ajuste)","switch or checkbox (changes a setting)");
+            else if (messaging && c.label.trim().split("\\s+").length >= 3 && n.top > 0.09 * screenH) c.skipReason = Txt.t("posible mensaje o sugerencia (pantalla de chat): ", "possible message or suggestion (chat screen): ") + clip(c.label);
             else {
                 String block = ActionPolicy.blockReason(c.label);
-                if (block != null) c.skipReason = block.equals("sin etiqueta") ? block : block + ": " + clip(c.label);
+                if (block != null) c.skipReason = block.equals(ActionPolicy.unlabelled()) ? block : block + ": " + clip(c.label);
             }
             all.add(c);
         }
@@ -97,7 +97,7 @@ public final class Candidate {
             List<Candidate> g = groups.get(c.cls + "|" + (c.right - c.left) / 24 + "x" + (c.bottom - c.top) / 24);
             if (c.kind == OTHER && g.size() >= 4) {
                 c.kind = ITEM; base = 40;
-                if (g.indexOf(c) >= 2) c.skipReason = "elemento repetido de lista (" + g.size() + " similares)";
+                if (g.indexOf(c) >= 2) c.skipReason = Txt.t("elemento repetido de lista (", "repeated list item (") + g.size() + Txt.t(" similares)", " alike)");
             }
             c.rank = base + 0.2 * ActionPolicy.priority(c.label, c.kind == TAB && c.top >= 0.84 * h) + 4.0 * c.top / Math.max(1, h) + 1.0 * c.left / Math.max(1, w);
         }

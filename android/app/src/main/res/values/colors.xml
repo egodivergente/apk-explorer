@@ -1,3 +1,7 @@
 <resources>
     <color name="ic_launcher_background">#1D2129</color>
+    <color name="background">#171A20</color>
+    <color name="surface">#1F242C</color>
+    <color name="raised">#2A303A</color>
+    <color name="accent">#D9B98A</color>
 </resources>

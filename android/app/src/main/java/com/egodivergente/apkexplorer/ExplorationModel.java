@@ -17,6 +17,13 @@ import java.util.*;
  * menus (breadth) before drilling into content, and keeps travel short.
  */
 public final class ExplorationModel {
+    /** Stop code: every safe action was tried. {@link AuditReport#terminalReason} turns it into words. */
+    static final String COMPLETE = "completo";
+    private static final String UNTITLED_ES = "pantalla", UNTITLED_EN = "screen";
+    /** Title of a screen that shows no heading. */
+    static String untitled() { return Txt.t(UNTITLED_ES, UNTITLED_EN); }
+    private static boolean isUntitled(String heading) { return heading.equals(UNTITLED_ES) || heading.equals(UNTITLED_EN); }
+
     public static final int MAX_NO_PROGRESS = 18, MAX_RESTARTS = 5;
 
     public static final class Act {
@@ -85,7 +92,7 @@ public final class ExplorationModel {
             int d = PerceptualHash.distance(s.hash, hash);
             boolean twin = d <= PerceptualHash.TWIN && s.sig.windows == sig.windows && s.sig.selected.equals(sig.selected);
             // Same heading, same window layout and a nearly identical picture: a filter or content variation, not a new screen.
-            if (!twin && d <= PerceptualHash.LOOSE && s.sig.windows == sig.windows && heading != null && !heading.isEmpty() && !heading.equals("pantalla") && heading.equals(s.heading)) twin = true;
+            if (!twin && d <= PerceptualHash.LOOSE && s.sig.windows == sig.windows && heading != null && !heading.isEmpty() && !isUntitled(heading) && heading.equals(s.heading)) twin = true;
             boolean same = s.sig.sameScreen(sig);
             if ((twin || same) && d < bestDistance) { best = s; bestDistance = d; how = twin ? "visual" : "estructura"; }
         }
@@ -95,7 +102,7 @@ public final class ExplorationModel {
         if (best == null) {
             Screen s = new Screen();
             s.id = String.format(Locale.ROOT, "s%03d", screens.size() + 1);
-            s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = title == null || title.isEmpty() ? "pantalla" : title;
+            s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = title == null || title.isEmpty() ? untitled() : title;
             if (from != null && p != null && p.type.equals("click")) {
                 Act a = from.act(p.actKey);
                 boolean tab = a != null && Candidate.TAB.equals(a.kind) && sig.windows == from.sig.windows;
@@ -131,18 +138,18 @@ public final class ExplorationModel {
         Edge e = new Edge();
         e.from = p.from; e.to = to.id; e.key = p.actKey; e.label = p.label; e.step = actionsDone;
         if (p.type.equals("back")) {
-            if (to == from) { backBroken.add(from.id); e.outcome = "sin_cambio"; warn("Atrás no cambió la pantalla " + from.id, from.id); }
+            if (to == from) { backBroken.add(from.id); e.outcome = "sin_cambio"; warn(Txt.t("Atrás no cambió la pantalla ", "Back did not change screen ") + from.id, from.id); }
             else { backDest.put(p.from, to.id); e.outcome = isNew ? "nueva" : "conocida"; }
         } else if (p.type.equals("click") && from != null) {
             Act a = from.act(p.actKey);
             if (to == from) {
                 e.outcome = "sin_efecto";
-                if (a != null && !a.status.equals("done")) { a.status = "skipped"; a.reason = "sin efecto visible"; }
+                if (a != null && !a.status.equals("done")) { a.status = "skipped"; a.reason = Txt.t("sin efecto visible","no visible effect"); }
                 else if (a != null) { a.broken++; }
             } else {
                 e.outcome = isNew ? "nueva" : (isAncestor(to, from) ? "vuelta" : "conocida");
                 if (a != null) {
-                    if (a.status.equals("done") && !a.dest.isEmpty() && !a.dest.equals(to.id)) { a.broken++; warn("La acción «" + a.label + "» ya no lleva a " + a.dest + " sino a " + to.id, from.id); }
+                    if (a.status.equals("done") && !a.dest.isEmpty() && !a.dest.equals(to.id)) { a.broken++; warn(Txt.t("La acción «", "The action «") + a.label + Txt.t("» ya no lleva a ", "» no longer leads to ") + a.dest + Txt.t(" sino a ", " but to ") + to.id, from.id); }
                     else { a.status = "done"; a.dest = to.id; a.hopTries = 0; }
                     if (Candidate.TAB.equals(a.kind)) tabDest.put(a.key, to.id);
                 }
@@ -166,7 +173,7 @@ public final class ExplorationModel {
             a.key = c.key; a.label = c.label; a.kind = c.kind; a.cls = c.cls; a.resId = c.resId; a.rank = c.rank;
             a.left = c.left; a.top = c.top; a.right = c.right; a.bottom = c.bottom;
             if (c.skipReason != null) { a.status = "skipped"; a.reason = c.skipReason; }
-            else if (s.depth >= maxDepth && !Candidate.TAB.equals(c.kind)) { a.status = "skipped"; a.reason = "profundidad máxima (" + maxDepth + ")"; }
+            else if (s.depth >= maxDepth && !Candidate.TAB.equals(c.kind)) { a.status = "skipped"; a.reason = Txt.t("profundidad máxima (", "maximum depth (") + maxDepth + ")"; }
             s.acts.add(a);
         }
     }
@@ -179,7 +186,7 @@ public final class ExplorationModel {
             Set<String> distinct = new HashSet<>(recent);
             if (distinct.size() <= 2) {
                 loops++;
-                events.add(new Event("loop", "Bucle de navegación entre " + String.join(" ↔ ", distinct) + ": se reinicia la app para salir", s.id, actionsDone));
+                events.add(new Event("loop", Txt.t("Bucle de navegación entre ", "Navigation loop between ") + String.join(" ↔ ", distinct) + Txt.t(": se reinicia la app para salir", ": the app is restarted to get out"), s.id, actionsDone));
                 forceRestart = true;
                 for (String id : distinct) { Screen x = screens.get(id); if (x != null) for (Act a : x.acts) if (a.status.equals("done") && distinct.contains(a.dest)) a.broken++; }
                 recent.clear();
@@ -197,7 +204,7 @@ public final class ExplorationModel {
                 if (!a.status.equals("pending") || !Candidate.TAB.equals(a.kind)) continue;
                 String d = tabDest.get(a.key);
                 if (d == null || !screens.containsKey(d)) continue;
-                if (d.equals(s.id)) { a.status = "skipped"; a.reason = "pestaña de esta misma pantalla"; }
+                if (d.equals(s.id)) { a.status = "skipped"; a.reason = Txt.t("pestaña de esta misma pantalla","tab of this same screen"); }
                 else { a.status = "done"; a.dest = d; }
             }
     }
@@ -209,14 +216,14 @@ public final class ExplorationModel {
     }
 
     public Decision next(List<Candidate> cands) {
-        if (noProgress >= MAX_NO_PROGRESS) return stop("estancado: " + noProgress + " acciones seguidas sin pantallas nuevas");
-        if (loops >= 3) return stop("bucle persistente de navegación");
-        if (forceRestart) { forceRestart = false; if (restarts < MAX_RESTARTS) return restart("salir de un bucle"); }
+        if (noProgress >= MAX_NO_PROGRESS) return stop(noProgress + Txt.t(" acciones seguidas sin pantallas nuevas", " actions in a row without new screens"));
+        if (loops >= 3) return stop(Txt.t("bucle persistente de navegación","persistent navigation loop"));
+        if (forceRestart) { forceRestart = false; if (restarts < MAX_RESTARTS) return restart(Txt.t("salir de un bucle","get out of a loop")); }
         excluded.clear();
         resolveKnownTabs();
         for (int attempt = 0; attempt < 12; attempt++) {
             Screen cur = screens.get(current);
-            if (cur == null) return stop("sin pantalla actual");
+            if (cur == null) return stop(Txt.t("sin pantalla actual","no current screen"));
             Map<String, Integer> dist = new HashMap<>(); Map<String, Hop> first = new HashMap<>();
             ArrayDeque<Screen> queue = new ArrayDeque<>();
             dist.put(cur.id, 0); queue.add(cur);
@@ -240,29 +247,29 @@ public final class ExplorationModel {
                 if (score < bestScore) { bestScore = score; bestScreen = x; bestAct = a; }
             }
             if (bestScreen == null) {
-                if (unreachable.isEmpty()) return stop(excluded.isEmpty() ? "completo" : "quedan acciones pendientes que no están visibles ahora");
-                if (restarts < MAX_RESTARTS && !(cur.id.equals(landing) && restarts > 0)) return restart("llegar a pantallas pendientes");
-                for (Screen x : unreachable) { x.unreachable = true; events.add(new Event("error", "Pantalla inalcanzable desde la app: " + x.id + " «" + x.title + "»", x.id, actionsDone)); }
+                if (unreachable.isEmpty()) return stop(excluded.isEmpty() ? COMPLETE : Txt.t("quedan acciones pendientes que no están visibles ahora","there are pending actions that are not visible now"));
+                if (restarts < MAX_RESTARTS && !(cur.id.equals(landing) && restarts > 0)) return restart(Txt.t("llegar a pantallas pendientes","reach pending screens"));
+                for (Screen x : unreachable) { x.unreachable = true; events.add(new Event("error", Txt.t("Pantalla inalcanzable desde la app: ", "Screen that cannot be reached from the app: ") + x.id + " «" + x.title + "»", x.id, actionsDone)); }
                 continue;
             }
             if (bestScreen == cur) {
                 Candidate c = find(cands, bestAct.key);
-                if (c == null) { if (++bestAct.missing >= 3) { bestAct.status = "skipped"; bestAct.reason = "ya no está visible"; } else excluded.add(bestAct); continue; }
-                Decision d = Decision.of(Decision.Type.CLICK, "explorar");
+                if (c == null) { if (++bestAct.missing >= 3) { bestAct.status = "skipped"; bestAct.reason = Txt.t("ya no está visible","no longer visible"); } else excluded.add(bestAct); continue; }
+                Decision d = Decision.of(Decision.Type.CLICK, Txt.t("explorar","explore"));
                 d.act = bestAct; d.cand = c; d.exploring = true; d.target = cur.id;
                 return d;
             }
             Hop hop = first.get(bestScreen.id);
             d: {
-                if (hop.type.equals("back")) { Decision d = Decision.of(Decision.Type.BACK, "ir a " + bestScreen.id); d.target = bestScreen.id; return d; }
+                if (hop.type.equals("back")) { Decision d = Decision.of(Decision.Type.BACK, Txt.t("ir a ", "go to ") + bestScreen.id); d.target = bestScreen.id; return d; }
                 Candidate c = find(cands, hop.act.key);
-                if (c == null) { hop.act.broken++; warn("Ruta rota: «" + hop.act.label + "» no está en " + cur.id, cur.id); break d; }
-                Decision d = Decision.of(Decision.Type.CLICK, "ir a " + bestScreen.id);
+                if (c == null) { hop.act.broken++; warn(Txt.t("Ruta rota: «", "Broken route: «") + hop.act.label + Txt.t("» no está en ", "» is not on ") + cur.id, cur.id); break d; }
+                Decision d = Decision.of(Decision.Type.CLICK, Txt.t("ir a ", "go to ") + bestScreen.id);
                 d.act = hop.act; d.cand = c; d.exploring = false; d.target = bestScreen.id;
                 return d;
             }
         }
-        return stop("sin ruta fiable hacia las pantallas pendientes");
+        return stop(Txt.t("sin ruta fiable hacia las pantallas pendientes","no reliable route to the pending screens"));
     }
 
     private Decision stop(String why) { stopReason = why; return Decision.stop(why); }
@@ -299,8 +306,8 @@ public final class ExplorationModel {
             case CLICK: p.type = "click"; p.actKey = d.act.key; p.label = d.act.label; p.explore = d.exploring; d.act.attempts++;
                 // A navigation hop that keeps failing to reach its destination is retired after three tries.
                 if (!d.exploring) { d.act.hopTries++; if (d.act.hopTries >= 3) d.act.broken = Math.max(d.act.broken, 2); } actionsDone++; if (!d.exploring) navigationActions++; break;
-            case BACK: p.type = "back"; p.label = "Atrás"; actionsDone++; navigationActions++; break;
-            case RESTART: p.type = "restart"; p.label = "Reinicio de la app"; break;
+            case BACK: p.type = "back"; p.label = Txt.t("Atrás","Back"); actionsDone++; navigationActions++; break;
+            case RESTART: p.type = "restart"; p.label = Txt.t("Reinicio de la app","App restart"); break;
             default: return;
         }
         last = p;
@@ -309,8 +316,8 @@ public final class ExplorationModel {
     /** The click could not be delivered. */
     public void actionFailed(Decision d, String why) {
         last = null;
-        if (d.act != null) { d.act.status = "skipped"; d.act.reason = "no se pudo pulsar: " + why; }
-        events.add(new Event("error", "No se pudo pulsar «" + (d.act == null ? "?" : d.act.label) + "»: " + why, current, actionsDone));
+        if (d.act != null) { d.act.status = "skipped"; d.act.reason = Txt.t("no se pudo pulsar: ", "could not be tapped: ") + why; }
+        events.add(new Event("error", Txt.t("No se pudo pulsar «", "Could not tap «") + (d.act == null ? "?" : d.act.label) + "»: " + why, current, actionsDone));
     }
 
     /** The last action left the audited app (another package, launcher, system dialog). */
@@ -320,10 +327,10 @@ public final class ExplorationModel {
         Screen from = p == null ? null : screens.get(p.from);
         if (p != null && p.type.equals("click") && from != null) {
             Act a = from.act(p.actKey);
-            if (a != null && !a.status.equals("done")) { a.status = "skipped"; a.reason = "sale de la app (" + what + ")"; }
+            if (a != null && !a.status.equals("done")) { a.status = "skipped"; a.reason = Txt.t("sale de la app (", "leaves the app (") + what + ")"; }
             Edge e = new Edge(); e.from = p.from; e.to = "externo"; e.key = p.actKey; e.label = p.label; e.outcome = "externo"; e.step = actionsDone; edges.add(e);
         }
-        events.add(new Event("warn", "La acción llevó fuera de la app: " + what, current, actionsDone));
+        events.add(new Event("warn", Txt.t("La acción llevó fuera de la app: ", "The action led out of the app: ") + what, current, actionsDone));
         Pending r = new Pending(); r.type = "recover"; r.from = current; last = r;
     }
 
@@ -354,7 +361,7 @@ public final class ExplorationModel {
         String n = Normalizer.normalize(s == null ? "" : s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
         if (n.length() > 40) n = n.substring(0, 40).replaceAll("-+$", "");
-        return n.isEmpty() ? "pantalla" : n;
+        return n.isEmpty() ? untitled() : n;
     }
 
     // ----- persistence (resume) -----

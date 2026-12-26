@@ -18,17 +18,20 @@ public final class ActionPolicy {
     private static final Pattern SELECTOR = Pattern.compile("^[^:]{2,45}:\\s+\\S.*");
     private static final Pattern SENSITIVE_SETTING = Pattern.compile("\\b(wi-?fi|bluetooth|modo avion|airplane|nfc|ubicacion|location|brillo|brightness|volumen|volume|biometri\\w*|huella|fingerprint|pin|contrasena|password|clave)\\b");
 
+    /** Reason given to controls without any text; {@link Candidate} shows it without a label. */
+    static String unlabelled() { return Txt.t("sin etiqueta", "no label"); }
+
     public static boolean allowed(String label) { return blockReason(label) == null; }
 
     /** @return null when the label may be clicked, otherwise a short human reason for skipping it. */
     public static String blockReason(String label) {
         String s = Normalizer.normalize(label == null ? "" : label, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).trim();
-        if (s.isEmpty()) return "sin etiqueta";
-        if (s.equals("+")) return "acción de añadir";
-        if (VIEW_MODE.matcher(s).find()) return "cambio de vista (preferencia de la app)";
-        if (SELECTOR.matcher(s).matches()) return "selector de ajuste (etiqueta: valor)";
-        if (RISK.matcher(s).find() || RISK_EXTRA.matcher(s).find()) return "acción sensible";
-        if (SENSITIVE_SETTING.matcher(s).find()) return "ajuste sensible";
+        if (s.isEmpty()) return unlabelled();
+        if (s.equals("+")) return Txt.t("acción de añadir","add action");
+        if (VIEW_MODE.matcher(s).find()) return Txt.t("cambio de vista (preferencia de la app)","view change (app preference)");
+        if (SELECTOR.matcher(s).matches()) return Txt.t("selector de ajuste (etiqueta: valor)","setting selector (label: value)");
+        if (RISK.matcher(s).find() || RISK_EXTRA.matcher(s).find()) return Txt.t("acción sensible","sensitive action");
+        if (SENSITIVE_SETTING.matcher(s).find()) return Txt.t("ajuste sensible","sensitive setting");
         return null;
     }
     public static String html(String s) { return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;"); }
@@ -58,26 +61,26 @@ public final class ActionPolicy {
 
     /** Checks a saved route before anything is replayed; throws with a human reason. */
     public static org.json.JSONObject parsePlan(String plan, String expectedPackage) {
-        if (plan == null || plan.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_JSON_BYTES) throw new IllegalArgumentException("Recorrido demasiado grande");
+        if (plan == null || plan.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_JSON_BYTES) throw new IllegalArgumentException(Txt.t("Recorrido demasiado grande","The run is too large"));
         try {
             org.json.JSONObject o = new org.json.JSONObject(plan);
             String pkg = o.getString("package");
-            if (!validPackage(pkg) || (expectedPackage != null && !expectedPackage.equals(pkg))) throw new IllegalArgumentException("Paquete inválido");
-            if (o.getInt("schema") != 1) throw new IllegalArgumentException("Recorrido incompatible");
-            if (!o.optString("mode", "explore").equals("explore")) throw new IllegalArgumentException("Una observación manual no tiene recorrido que repetir");
+            if (!validPackage(pkg) || (expectedPackage != null && !expectedPackage.equals(pkg))) throw new IllegalArgumentException(Txt.t("Paquete inválido","Invalid package"));
+            if (o.getInt("schema") != 1) throw new IllegalArgumentException(Txt.t("Recorrido incompatible","Incompatible run"));
+            if (!o.optString("mode", "explore").equals("explore")) throw new IllegalArgumentException(Txt.t("Una observación manual no tiene recorrido que repetir","A manual observation has no run to repeat"));
             Object truncated = o.opt("truncated");
-            if (truncated != null && !Boolean.FALSE.equals(truncated)) throw new IllegalArgumentException("Recorrido truncado: no se puede repetir completo");
+            if (truncated != null && !Boolean.FALSE.equals(truncated)) throw new IllegalArgumentException(Txt.t("Recorrido truncado: no se puede repetir completo","The run was cut short: it cannot be repeated whole"));
             org.json.JSONArray steps = o.getJSONArray("steps");
-            if (steps.length() == 0) throw new IllegalArgumentException("Recorrido vacío");
-            if (steps.length() > MAX_ROUTE_STEPS) throw new IllegalArgumentException("Recorrido de más de " + MAX_ROUTE_STEPS + " pasos");
+            if (steps.length() == 0) throw new IllegalArgumentException(Txt.t("Recorrido vacío","Empty run"));
+            if (steps.length() > MAX_ROUTE_STEPS) throw new IllegalArgumentException(Txt.t("Recorrido de más de ", "Run of more than ") + MAX_ROUTE_STEPS + Txt.t(" pasos", " steps"));
             for (int i = 0; i < steps.length(); i++) {
                 org.json.JSONObject step = steps.getJSONObject(i);
                 String kind = step.getString("kind");
-                if (!kind.equals("back") && !kind.equals("click") && !kind.equals("restart") && !kind.equals("scroll")) throw new IllegalArgumentException("Acción desconocida en paso " + i);
+                if (!kind.equals("back") && !kind.equals("click") && !kind.equals("restart") && !kind.equals("scroll")) throw new IllegalArgumentException(Txt.t("Acción desconocida en paso ","Unknown action at step ") + i);
                 if (kind.equals("click")) { step.getString("label"); step.getString("resource_id"); step.getString("class"); }
             }
             return o;
-        } catch (org.json.JSONException e) { throw new IllegalArgumentException("Recorrido incompatible"); }
+        } catch (org.json.JSONException e) { throw new IllegalArgumentException(Txt.t("Recorrido incompatible","Incompatible run")); }
     }
 
     // ---------- privacy ----------
@@ -97,13 +100,13 @@ public final class ActionPolicy {
     // ---------- live checks before acting ----------
     /** Why the live node no longer is the control that was chosen, or null when it still may be clicked. */
     public static String revalidate(UiNode chosen, UiNode live, String livePackage, String pkg, boolean windowActive) {
-        if (live == null) return "el control desapareció";
-        if (!pkg.equals(livePackage)) return "el control ya no pertenece a la app";
-        if (!windowActive) return "la ventana del control ya no está activa";
-        if (!live.visible || !live.enabled || !live.clickable) return "el control ya no está disponible";
-        if (live.editable || live.password) return "el control es un campo de texto";
-        if (!identity(live.label).equals(identity(chosen.label)) || !live.cls.equals(chosen.cls) || !nz(live.resId).equals(nz(chosen.resId))) return "el control cambió";
-        if (!allowed(live.label)) return "el control cambió a una acción no permitida";
+        if (live == null) return Txt.t("el control desapareció","the control is gone");
+        if (!pkg.equals(livePackage)) return Txt.t("el control ya no pertenece a la app","the control no longer belongs to the app");
+        if (!windowActive) return Txt.t("la ventana del control ya no está activa","the window of the control is no longer active");
+        if (!live.visible || !live.enabled || !live.clickable) return Txt.t("el control ya no está disponible","the control is no longer available");
+        if (live.editable || live.password) return Txt.t("el control es un campo de texto","the control is a text field");
+        if (!identity(live.label).equals(identity(chosen.label)) || !live.cls.equals(chosen.cls) || !nz(live.resId).equals(nz(chosen.resId))) return Txt.t("el control cambió","the control changed");
+        if (!allowed(live.label)) return Txt.t("el control cambió a una acción no permitida","the control changed to an action that is not allowed");
         return null;
     }
     private static String nz(String s) { return s == null ? "" : s; }
@@ -125,12 +128,12 @@ public final class ActionPolicy {
             if (w.type == Win.APPLICATION && (topApp == null || w.layer > topApp.layer)) topApp = w;
             if (pkg.equals(w.pkg)) { ownActive |= w.active || w.focused; if (ownTop == null || w.layer > ownTop.layer) ownTop = w; }
         }
-        if (ownTop == null) return "la app objetivo no está en pantalla";
-        if (topApp != null && !pkg.equals(topApp.pkg)) return "otra app está delante (" + topApp.pkg + ")";
+        if (ownTop == null) return Txt.t("la app objetivo no está en pantalla","the app you are inspecting is not on screen");
+        if (topApp != null && !pkg.equals(topApp.pkg)) return Txt.t("otra app está delante (", "another app is in front (") + topApp.pkg + ")";
         for (Win w : windows)
             if (!pkg.equals(w.pkg) && w.layer > ownTop.layer && w.type != Win.ACCESSIBILITY_OVERLAY && overlap(w, ownTop) > 0.4 * Math.max(1, ownTop.area()))
-                return "la app está tapada por " + (w.pkg.isEmpty() ? "otra ventana" : w.pkg);
-        if (!ownActive) return "la app objetivo no está activa";
+                return Txt.t("la app está tapada por ", "the app is covered by ") + (w.pkg.isEmpty() ? Txt.t("otra ventana", "another window") : w.pkg);
+        if (!ownActive) return Txt.t("la app objetivo no está activa","the app you are inspecting is not active");
         return null;
     }
 

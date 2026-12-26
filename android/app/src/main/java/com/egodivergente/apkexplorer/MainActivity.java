@@ -6,153 +6,316 @@ import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
 import android.os.*;
+import android.provider.Settings;
 import android.widget.*;
+import android.window.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 import rikka.shizuku.Shizuku;
 
+/** Owns the state and every privileged or storage operation; ExplorerUi only draws it. */
 public final class MainActivity extends Activity {
-    private IExplorer service;
+    private static final String SHIZUKU="moe.shizuku.privileged.api";
+    private static final int ASK_SHIZUKU=1, PICK_DESTINATION=20, ASK_NOTIFICATIONS=42;
+
+    private final ExplorerUi.State s=new ExplorerUi.State();
+    private volatile IExplorer service;
     private ExplorerUi screen;
     private SessionStore store;
-    private String selectedPackage="", page="explore", resumeInfo="", connectionLabel="Abrir Shizuku", message="";
-    private String runningMode="", finishedId="", currentSession="";
+    private String drawnPage="", engineMessage="", finishedId="", currentSession="", pendingArchiveId="";
     private int statusFailures;
-    private int captureLimit=12;
-    private boolean active, connecting, destroyed;
+    private boolean connecting, destroyed, backTaken;
     private volatile boolean pollBusy, collecting;
-    private volatile File archive, reference;
-    private String pendingArchiveId="";
     private File exportFile;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Shizuku.UserServiceArgs serviceArgs=new Shizuku.UserServiceArgs(new ComponentName("com.egodivergente.apkexplorer",ExplorerService.class.getName())).daemon(false).processNameSuffix("engine").version(BuildConfig.VERSION_CODE);
+    private final OnBackInvokedCallback toExplore=()->go("explore");
+
+    // ---------- link with Shizuku ----------
+    private final Shizuku.UserServiceArgs serviceArgs=new Shizuku.UserServiceArgs(new ComponentName(BuildConfig.APPLICATION_ID,ExplorerService.class.getName())).daemon(false).processNameSuffix("engine").version(BuildConfig.VERSION_CODE);
     private final ServiceConnection connection=new ServiceConnection(){
-        public void onServiceConnected(ComponentName name,IBinder binder){service=IExplorer.Stub.asInterface(binder);CaptureControlsService.engine=service;connecting=false;connectionLabel="Conectado";home();refreshResume();}
-        public void onServiceDisconnected(ComponentName name){service=null;CaptureControlsService.engine=null;connecting=false;active=false;message="Conexión perdida. Tus sesiones guardadas se conservan.";refreshConnection();home();}
+        public void onServiceConnected(ComponentName name,IBinder binder){
+            if(destroyed)return;
+            IExplorer engine=IExplorer.Stub.asInterface(binder);
+            service=engine;CaptureControlsService.engine=engine;connecting=false;statusFailures=0;handler.removeCallbacks(giveUp);
+            String language=getResources().getConfiguration().getLocales().get(0).getLanguage();
+            io.execute(()->{try{engine.language(language);}catch(Exception ignored){}});
+            home();refreshResume();
+        }
+        public void onServiceDisconnected(ComponentName name){lostEngine();}
     };
-    private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{if(grant==PackageManager.PERMISSION_GRANTED)connect();else showMessage("Permiso denegado. Puedes concederlo desde Shizuku.");};
-    private final Runnable poll=new Runnable(){public void run(){
+    private final Runnable giveUp=()->{if(!connecting)return;connecting=false;home();showMessage(getString(R.string.link_failed));};
+    private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{if(grant==PackageManager.PERMISSION_GRANTED)connect();else showMessage(getString(R.string.shizuku_denied));};
+    private final Shizuku.OnBinderReceivedListener started=()->handler.post(()->{if(destroyed)return;refreshLink();if(s.link==ExplorerUi.Link.CONNECT)connect();else home();});
+
+    private void refreshLink(){
+        if(service!=null){s.link=ExplorerUi.Link.READY;return;}
+        if(connecting){s.link=ExplorerUi.Link.CONNECTING;return;}
+        try{s.link=!Shizuku.pingBinder()?installed(SHIZUKU)?ExplorerUi.Link.OPEN:ExplorerUi.Link.INSTALL
+            :Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED?ExplorerUi.Link.CONNECT:ExplorerUi.Link.GRANT;}
+        catch(Exception e){s.link=ExplorerUi.Link.OPEN;}
+    }
+    private boolean installed(String pkg){try{getPackageManager().getPackageInfo(pkg,0);return true;}catch(PackageManager.NameNotFoundException e){return false;}}
+    private void connect(){
+        refreshLink();
+        try{switch(s.link){
+            case INSTALL:
+                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id="+SHIZUKU)));}
+                catch(ActivityNotFoundException e){startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(getString(R.string.shizuku_url))));}
+                return;
+            case OPEN:Intent launch=getPackageManager().getLaunchIntentForPackage(SHIZUKU);if(launch!=null)startActivity(launch);else showMessage(getString(R.string.shizuku_blocked));return;
+            case GRANT:Shizuku.requestPermission(ASK_SHIZUKU);return;
+            case CONNECT:connecting=true;home();handler.postDelayed(giveUp,15000);Shizuku.bindUserService(serviceArgs,connection);return;
+            default:
+        }}catch(Exception e){connecting=false;handler.removeCallbacks(giveUp);home();showMessage(getString(R.string.link_failed));}
+    }
+    private void lostEngine(){
         if(destroyed)return;
-        if(service!=null&&!pollBusy){pollBusy=true;final IExplorer e=service;io.execute(()->{try{
-            JSONObject data=new JSONObject(e.statusData());handler.post(()->{statusFailures=0;updateStatus(data);});
-        }catch(Exception ex){handler.post(()->{if(++statusFailures<3)return;service=null;CaptureControlsService.engine=null;connecting=false;active=false;refreshConnection();showMessage("Conexión perdida. Recupera la sesión cuando el motor vuelva a estar disponible.");});}
-        finally{pollBusy=false;}});}
-        handler.postDelayed(this,1200);
-    }};
-    @Override public void onCreate(Bundle state){super.onCreate(state);
+        service=null;CaptureControlsService.engine=null;connecting=false;s.active=false;s.resumeInfo="";
+        home();showMessage(getString(R.string.link_lost));
+    }
+
+    // ---------- lifecycle ----------
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        Txt.use(getResources().getConfiguration().getLocales().get(0).getLanguage());
         Shizuku.addRequestPermissionResultListener(permission);
-        store=SessionStore.forFiles(getFilesDir());selectedPackage=getPreferences(0).getString("package","");captureLimit=getPreferences(0).getInt("limit",12);
-        final String restoreId=state==null?"":state.getString("archive","");pendingArchiveId=restoreId;
-        if(state!=null){page=state.getString("page","explore");exportFile=exportTemp(state.getString("export",""));}
-        refreshConnection();home();
+        store=SessionStore.forFiles(getFilesDir());
+        s.pkg=getPreferences(0).getString("package","");if(!s.pkg.isEmpty()&&!installed(s.pkg))s.pkg="";
+        s.limit=getPreferences(0).getInt("limit",12);
+        if(state!=null){s.page=state.getString("page","explore");pendingArchiveId=state.getString("archive","");finishedId=state.getString("finished","");exportFile=exportTemp(state.getString("export",""));}
+        home();
+        final String restoreId=pendingArchiveId;
         io.execute(()->{
-            try{store.migrateLegacy();}catch(Exception ex){showMessage("No se pudo recuperar una sesión anterior: "+ex.getMessage());}
-            File restored=store.byId(restoreId),latest=store.latest(),ref=store.reference();
-            handler.post(()->{pendingArchiveId="";if(archive==null)archive=restored!=null?restored:latest;reference=ref;home();});
+            String problem="";
+            try{store.migrateLegacy();}catch(Exception e){problem=getString(R.string.legacy_failed);}
+            File restored=store.byId(restoreId),latest=restored!=null?restored:store.latest(),ref=store.reference();String failed=problem;
+            handler.post(()->{if(destroyed)return;pendingArchiveId="";if(s.archive==null)s.archive=latest;s.reference=ref;home();if(!failed.isEmpty())showMessage(failed);});
         });
-        if(Shizuku.pingBinder())try{if(Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED)connect();}catch(Exception ignored){}
+        Shizuku.addBinderReceivedListenerSticky(started);
         handler.post(poll);
     }
-    @Override protected void onResume(){super.onResume();if(store!=null){refreshConnection();if(archive==null&&CaptureControlsService.savedArchive!=null)archive=CaptureControlsService.savedArchive;home();}}
-    @Override protected void onSaveInstanceState(Bundle state){state.putString("page",page);state.putString("archive",archive==null?pendingArchiveId:archive.getName().replace(".zip",""));state.putString("export",exportFile==null?"":exportFile.getName());super.onSaveInstanceState(state);}
-    private void refreshConnection(){
-        if(service!=null){connectionLabel="Conectado";return;}
-        if(connecting){connectionLabel="Conectando…";return;}
-        try{connectionLabel=!Shizuku.pingBinder()?"Abrir Shizuku":Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED?"Conceder permiso":"Conectar motor";}catch(Exception ignored){connectionLabel="Abrir Shizuku";}
+    @Override protected void onResume(){super.onResume();if(s.archive==null&&CaptureControlsService.savedArchive!=null)s.archive=CaptureControlsService.savedArchive;home();}
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putString("page",s.page);state.putString("archive",s.archive==null?pendingArchiveId:s.archive.getName().replace(".zip",""));
+        state.putString("finished",finishedId);state.putString("export",exportFile==null?"":exportFile.getName());super.onSaveInstanceState(state);
     }
-    private void home(){if(destroyed)return;screen=new ExplorerUi(this,page,selectedPackage,captureLimit,active,service!=null,connectionLabel,archive,reference,resumeInfo,runningMode,message,new ExplorerUi.Events(){
-        public void navigate(String target){page=target;home();}
-        public void choose(String pkg){selectedPackage=pkg;getPreferences(0).edit().putString("package",pkg).apply();home();}
-        public void limit(int n){captureLimit=n;getPreferences(0).edit().putInt("limit",n).apply();home();}
+    @Override protected void onDestroy(){destroyed=true;handler.removeCallbacksAndMessages(null);Shizuku.removeRequestPermissionResultListener(permission);Shizuku.removeBinderReceivedListener(started);io.shutdown();super.onDestroy();}
+
+    // ---------- drawing ----------
+    private void home(){
+        if(destroyed)return;
+        refreshLink();
+        s.scroll=screen!=null&&s.page.equals(drawnPage)?screen.scrollY():0;drawnPage=s.page;
+        screen=new ExplorerUi(this,s,events);screen.render();
+        boolean away=!s.page.equals("explore");
+        if(away!=backTaken){backTaken=away;if(away)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,toExplore);else getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(toExplore);}
+    }
+    private void go(String page){if(!s.active)s.message="";s.page=page;home();}
+    /** Shown under the heading; a toast repeats it only when the heading is out of sight. */
+    private void showMessage(String value){handler.post(()->{
+        if(destroyed)return;
+        s.message=value==null||value.isEmpty()?getString(R.string.unknown_error):value;
+        if(screen!=null)screen.setStatus(s.message);
+        if(screen==null||screen.scrollY()>0)Toast.makeText(this,s.message,Toast.LENGTH_LONG).show();
+    });}
+    private String appName(String pkg){return GalleryView.appName(this,pkg);}
+
+    private final ExplorerUi.Events events=new ExplorerUi.Events(){
+        public void navigate(String page){go(page);}
+        public void choose(String pkg){s.pkg=pkg;getPreferences(0).edit().putString("package",pkg).apply();home();}
+        public void limit(int n){s.limit=n;getPreferences(0).edit().putInt("limit",n).apply();home();}
         public void connect(){MainActivity.this.connect();}
         public void start(boolean manual){begin(manual?"observe":"explore");}
         public void repeat(){begin("replay");}
-        public void stop(){message="Deteniendo…";home();new Thread(()->{try{if(service!=null)service.stop();}catch(Exception ex){showMessage(ex.getMessage());}},"stop-inspection").start();}
-        public void gallery(){if(archive!=null)GalleryView.show(MainActivity.this,archive);}
+        public void stop(){s.message=getString(R.string.stopping);screen.setStatus(s.message);IExplorer e=service;new Thread(()->{try{if(e!=null)e.stop();}catch(Exception ex){showMessage(ex.getMessage());}},"stop-inspection").start();}
+        public void gallery(){if(s.archive!=null)GalleryView.show(MainActivity.this,s.archive);}
         public void retrieve(){retrieveLatest();}
-        public void export(boolean before){reviewExport(before?reference:archive);}
+        public void export(boolean before){reviewExport(before?s.reference:s.archive);}
         public void save(){saveReference();}
         public void history(){showHistory();}
-        public void compare(){File before=reference;if(before!=null&&archive!=null&&!before.equals(archive))ComparisonView.show(MainActivity.this,before,archive);else showMessage("Elige otra sesión en Resultados para compararla con la referencia.");}
-        public void resume(){confirmAutomatic(()->startResume());}
-        public void github(){githubDialog();}
-    });screen.render();}
+        public void compare(){if(s.reference!=null&&s.archive!=null&&!s.reference.equals(s.archive))ComparisonView.show(MainActivity.this,s.reference,s.archive);else showMessage(getString(R.string.compare_needs_after));}
+        public void resume(){confirmAutomatic(MainActivity.this::startResume);}
+        public void wipe(){deleteEverything();}
+        public SessionStore.Session session(File file){return store.session(file);}
+    };
+
+    // ---------- running a session ----------
     private void begin(String mode){
-        if(active)return;
-        if(connecting||collecting||CaptureControlsService.saving||(!CaptureControlsService.savedSession.equals(currentSession)&&CaptureControlsService.alive)){showMessage("Espera a que termine el guardado de la sesión.");return;}
+        if(s.active)return;
         if(service==null){connect();return;}
-        if(!mode.equals("replay")&&selectedPackage.isEmpty())return;
-        if(mode.equals("observe")){
-            if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-                new AlertDialog.Builder(this).setTitle("Capturar desde la notificación").setMessage("La notificación permite capturar mientras navegas por la app elegida y terminar la sesión.")
-                    .setPositiveButton("Permitir",(d,w)->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},42)).setNegativeButton("Cancelar",null).show();return;
-            }
-            startMode(mode);return;
-        }
-        confirmAutomatic(()->startMode(mode));
+        if(connecting||collecting||CaptureControlsService.saving||(CaptureControlsService.alive&&!CaptureControlsService.savedSession.equals(currentSession))){showMessage(getString(R.string.wait_saving));return;}
+        if(!mode.equals("replay")&&s.pkg.isEmpty())return;
+        if(!mode.equals("observe")){confirmAutomatic(()->startMode(mode));return;}
+        if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED){startMode(mode);return;}
+        new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_body)
+            .setPositiveButton(R.string.allow,(d,w)->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},ASK_NOTIFICATIONS)).setNegativeButton(R.string.cancel,null).show();
     }
-    private void confirmAutomatic(Runnable run){new AlertDialog.Builder(this).setTitle("Recorrido automático de pruebas")
-        .setMessage("Se pulsarán controles de la app instalada y se comparte su sesión y sus datos. Usa una cuenta o compilación de pruebas. La pantalla virtual no deshace cambios.")
-        .setPositiveButton("Iniciar pruebas",(d,w)->run.run()).setNegativeButton("Cancelar",null).show();}
-    @Override public void onRequestPermissionsResult(int request,String[] names,int[] grants){super.onRequestPermissionsResult(request,names,grants);if(request==42){if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)begin("observe");else showMessage("La captura manual necesita la notificación de Capturar y Terminar.");}}
+    private void confirmAutomatic(Runnable run){new AlertDialog.Builder(this).setTitle(R.string.auto_title).setMessage(R.string.auto_body)
+        .setPositiveButton(R.string.auto_start,(d,w)->run.run()).setNegativeButton(R.string.cancel,null).show();}
+    @Override public void onRequestPermissionsResult(int request,String[] names,int[] grants){
+        super.onRequestPermissionsResult(request,names,grants);
+        if(request!=ASK_NOTIFICATIONS)return;
+        if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){begin("observe");return;}
+        // Android stops asking after two refusals: from then on the only way is the app's settings.
+        if(shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){showMessage(getString(R.string.notification_needed));return;}
+        new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_needed)
+            .setPositiveButton(R.string.open_settings,(d,w)->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()))).setNegativeButton(R.string.cancel,null).show();
+    }
+    private interface Launch { String run(IExplorer engine)throws Exception; }
     private void startMode(String mode){
-        final String pkg=selectedPackage;final int count=captureLimit;
-        runningMode=mode;active=true;message="Preparando…";page="explore";home();
-        io.execute(()->{try{
-            String result;
-            if(mode.equals("replay")){File ref=store.reference();if(ref==null)throw new IOException("No hay referencia guardada");String plan=readReplayRoute(ref);result=service.replay(plan);}
-            else result=mode.equals("observe")?service.startObserve(pkg,count):service.start(pkg,count);
-            JSONObject data=new JSONObject(service.statusData());
-            if(!data.optBoolean("running"))throw new IOException(result);
-            handler.post(()->{CaptureControlsService.engine=service;CaptureControlsService.lastError="";startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",runningMode));updateStatus(data);
-                if(mode.equals("observe"))showMessage("Abre "+appName(pkg)+" y pulsa Capturar en la notificación. Explorer no pulsará controles de esa app.");});
-        }catch(Exception ex){try{if(service!=null)service.stop();}catch(Exception ignored){}handler.post(()->{active=false;showMessage(ex.getMessage());home();});}});
+        final String pkg=s.pkg;final int count=s.limit;
+        launch(mode,getString(R.string.preparing),e->{
+            if(mode.equals("observe"))return e.startObserve(pkg,count);
+            if(mode.equals("explore"))return e.start(pkg,count);
+            File ref=store.reference();if(ref==null)throw new IOException(getString(R.string.no_reference));
+            return e.replay(readReplayRoute(ref));
+        });
     }
+    private void startResume(){
+        if(s.active||collecting||CaptureControlsService.saving||CaptureControlsService.alive||service==null||s.resumeInfo.isEmpty())return;
+        final String pkg=s.resumeInfo.split("\\|",2)[0];final int count=s.limit;
+        s.pkg=pkg;launch("explore",getString(R.string.resuming),e->e.resume(pkg,count));
+    }
+    private void launch(String mode,String message,Launch action){
+        final IExplorer engine=service;if(engine==null){connect();return;}
+        s.mode=mode;s.active=true;s.message=message;s.page="explore";home();
+        io.execute(()->{try{
+            String result=action.run(engine);
+            JSONObject data=new JSONObject(engine.statusData());
+            if(!data.optBoolean("running"))throw new IOException(result);
+            handler.post(()->{
+                if(destroyed)return;
+                CaptureControlsService.engine=engine;CaptureControlsService.lastError="";
+                startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",mode));
+                updateStatus(data);
+                if(mode.equals("observe"))new AlertDialog.Builder(this).setTitle(R.string.observe_ready_title).setMessage(getString(R.string.observe_ready_body,appName(s.pkg)))
+                    .setPositiveButton(getString(R.string.open_app,appName(s.pkg)),(d,w)->openTarget()).setNegativeButton(R.string.close,null).show();
+            });
+        }catch(Exception e){
+            try{engine.stop();}catch(Exception ignored){}
+            handler.post(()->{s.active=false;home();showMessage(e.getMessage());});
+        }});
+    }
+    private void openTarget(){Intent open=getPackageManager().getLaunchIntentForPackage(s.pkg);if(open!=null)startActivity(open);}
     private String readReplayRoute(File ref)throws Exception {
-        JSONObject check=ArchiveValidator.validate(ref);if(!check.optBoolean("ok"))throw new IOException("La referencia no es válida");
-        if("observe".equals(check.optString("mode")))throw new IOException("Esta referencia es manual. Captura otra sesión manual y usa Ver antes y después.");
-        if(!check.optBoolean("route_ok"))throw new IOException("Esta referencia no tiene un recorrido válido para repetir");
+        JSONObject check=ArchiveValidator.validate(ref);if(!check.optBoolean("ok"))throw new IOException(getString(R.string.reference_invalid));
+        if("observe".equals(check.optString("mode")))throw new IOException(getString(R.string.reference_manual));
+        if(!check.optBoolean("route_ok"))throw new IOException(getString(R.string.reference_no_route));
         try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(ref)){
-            java.util.zip.ZipEntry entry=zip.getEntry("route.json");if(entry==null)throw new IOException("La referencia no incluye un recorrido");
-            String plan;try(InputStream in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(1000001);if(bytes.length>1000000)throw new IOException("Recorrido demasiado grande");plan=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
-            JSONObject route=ArchiveValidator.validateRoute(plan);if(!route.optBoolean("ok"))throw new IOException(route.getJSONArray("errors").optString(0,"Recorrido incompatible"));return plan;
+            java.util.zip.ZipEntry entry=zip.getEntry("route.json");if(entry==null)throw new IOException(getString(R.string.reference_no_route));
+            String plan;try(InputStream in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(1000001);if(bytes.length>1000000)throw new IOException(getString(R.string.reference_no_route));plan=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
+            JSONObject route=ArchiveValidator.validateRoute(plan);if(!route.optBoolean("ok"))throw new IOException(route.getJSONArray("errors").optString(0,getString(R.string.reference_no_route)));return plan;
         }
     }
-    private void updateStatus(JSONObject data){if(destroyed)return;
-        currentSession=data.optString("session_id");
-        boolean was=active;active=data.optBoolean("running");runningMode=data.optString("mode",runningMode);
-        String next=data.optString("message");if("stopping".equals(data.optString("state")))next="Deteniendo…";boolean changed=!message.equals(next);message=next;
-        if(active){if(was!=active)home();else if(screen!=null)screen.setStatus(message);return;}
-        String id=data.optString("session_id");
-        if(!id.isEmpty()&&!id.equals(finishedId)){
-            if(id.equals(CaptureControlsService.savedSession)){finishedId=id;archive=CaptureControlsService.savedArchive;if(!CaptureControlsService.lastError.isEmpty())message=CaptureControlsService.lastError;page="results";refreshResume();home();}
-            else if(!CaptureControlsService.alive&&!collecting)retrieveLatest();
-        }else if(was||changed)home();
+
+    // ---------- following the engine ----------
+    private final Runnable poll=new Runnable(){public void run(){
+        if(destroyed)return;
+        final IExplorer e=service;
+        if(e!=null&&!pollBusy){pollBusy=true;io.execute(()->{try{
+            JSONObject data=new JSONObject(e.statusData());handler.post(()->{statusFailures=0;updateStatus(data);});
+        }catch(Exception ex){handler.post(()->{if(e==service&&++statusFailures>=3)lostEngine();});}
+        finally{pollBusy=false;}});}
+        handler.postDelayed(this,1200);
+    }};
+    private void updateStatus(JSONObject data){
+        if(destroyed)return;
+        String id=data.optString("session_id"),state=data.optString("state");currentSession=id;
+        boolean was=s.active;s.active=data.optBoolean("running");
+        String next=state.equals("stopping")?getString(R.string.stopping):data.optString("message");
+        boolean changed=!next.equals(engineMessage);engineMessage=next;
+        if(s.active){s.mode=data.optString("mode",s.mode);if(was&&!changed)return;s.message=next;if(was)screen.setStatus(next);else home();return;}
+        if(id.isEmpty()){if(was)home();return;}
+        if(!id.equals(finishedId)){
+            if(id.equals(CaptureControlsService.savedSession)){
+                finishedId=id;s.message=CaptureControlsService.lastError.isEmpty()?next:CaptureControlsService.lastError;
+                if(CaptureControlsService.savedArchive!=null){s.archive=CaptureControlsService.savedArchive;s.page="results";}
+                refreshResume();home();return;
+            }
+            if(!CaptureControlsService.alive&&!collecting)retrieveLatest();
+        }
+        if(was||changed){s.message=next;home();}
     }
-    private void refreshResume(){if(service!=null)io.execute(()->{try{String value=service.resumable();handler.post(()->{resumeInfo=value;if(!active)home();});}catch(Exception ignored){}});}
-    private void startResume(){if(active||collecting||CaptureControlsService.saving||CaptureControlsService.alive||service==null||resumeInfo.isEmpty())return;String pkg=resumeInfo.split("\\|")[0];selectedPackage=pkg;runningMode="explore";active=true;message="Reanudando…";home();io.execute(()->{try{String result=service.resume(pkg,captureLimit);JSONObject data=new JSONObject(service.statusData());if(!data.optBoolean("running"))throw new IOException(result);handler.post(()->{CaptureControlsService.engine=service;startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",runningMode));updateStatus(data);});}catch(Exception ex){try{if(service!=null)service.stop();}catch(Exception ignored){}handler.post(()->{active=false;showMessage(ex.getMessage());home();});}});}
-    private void retrieveLatest(){if(service==null){showMessage("Conecta el motor para recuperar una sesión no guardada.");return;}if(collecting)return;collecting=true;
-        io.execute(()->{try{JSONObject data=new JSONObject(service.statusData());if(data.optBoolean("running")){handler.post(()->showMessage("La sesión sigue activa"));return;}String id=data.optString("session_id");if(id.equals(CaptureControlsService.savedSession)&&CaptureControlsService.savedArchive!=null){archive=CaptureControlsService.savedArchive;}
-            else{ParcelFileDescriptor pipe=service.exportZip();if(pipe==null)throw new IOException("No hay una sesión recuperable");try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipe)){archive=store.importArchive(in);}}
-            finishedId=id;CaptureControlsService.savedSession=id;CaptureControlsService.savedArchive=archive;handler.post(()->{page="results";home();});
-        }catch(Exception ex){showMessage(ex.getMessage());}finally{collecting=false;}});
+    private void refreshResume(){final IExplorer e=service;if(e!=null)io.execute(()->{try{String value=e.resumable();handler.post(()->{if(value.equals(s.resumeInfo))return;s.resumeInfo=value;if(!s.active)home();});}catch(Exception ignored){}});}
+    private void retrieveLatest(){
+        final IExplorer e=service;if(e==null){showMessage(getString(R.string.retrieve_needs_engine));return;}
+        if(collecting)return;collecting=true;
+        io.execute(()->{try{
+            JSONObject data=new JSONObject(e.statusData());
+            if(data.optBoolean("running"))throw new IOException(getString(R.string.session_running));
+            String id=data.optString("session_id");File found;
+            if(!id.isEmpty()&&id.equals(CaptureControlsService.savedSession)&&CaptureControlsService.savedArchive!=null)found=CaptureControlsService.savedArchive;
+            else{
+                if(!id.isEmpty()&&data.optInt("captures")==0){CaptureControlsService.savedSession=id;CaptureControlsService.savedArchive=null;handler.post(()->{finishedId=id;home();showMessage(data.optString("message"));});return;}
+                ParcelFileDescriptor pipe=e.exportZip();if(pipe==null)throw new IOException(getString(R.string.nothing_to_retrieve));
+                try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipe)){found=store.importArchive(in);}
+            }
+            CaptureControlsService.savedSession=id;CaptureControlsService.savedArchive=found;
+            handler.post(()->{finishedId=id;s.archive=found;s.page="results";home();});
+        }catch(Exception ex){handler.post(()->finishedId=currentSession);showMessage(ex.getMessage());}finally{collecting=false;}});
     }
-    private void saveReference(){if(archive==null)return;final File selected=archive;Runnable save=()->io.execute(()->{try{JSONObject valid=ArchiveValidator.validate(selected);if(!valid.optBoolean("ok"))throw new IOException("La sesión no es válida");store.setReference(selected);boolean visualOnly=!valid.optBoolean("route_ok");handler.post(()->{reference=selected;page="compare";home();if(visualOnly)showMessage("Referencia visual: su recorrido no se puede repetir. Compara con Ver antes y después.");});}catch(Exception ex){showMessage(ex.getMessage());}});
-        if(reference!=null&&!reference.equals(archive))new AlertDialog.Builder(this).setTitle("Cambiar referencia").setMessage("La referencia anterior seguirá disponible en Sesiones.").setPositiveButton("Usar esta sesión",(d,w)->save.run()).setNegativeButton("Cancelar",null).show();else save.run();}
-    private void showHistory(){io.execute(()->{List<SessionStore.Session> all=store.list();handler.post(()->{if(all.isEmpty()){showMessage("No hay sesiones guardadas");return;}String[] labels=new String[all.size()];for(int i=0;i<all.size();i++){SessionStore.Session s=all.get(i);labels[i]=appName(s.pkg)+" · "+s.captures+" capturas\n"+android.text.format.DateFormat.format("dd/MM HH:mm",s.createdAt)+(s.reference?" · Referencia":"");}
-            new AlertDialog.Builder(this).setTitle("Sesiones guardadas").setItems(labels,(d,w)->{archive=all.get(w).file;page="results";home();}).setNegativeButton("Cerrar",null).show();});});}
-    private void reviewExport(File file){if(file==null){showMessage("No hay capturas guardadas");return;}ExportReview.show(this,file,reviewed->{exportFile=reviewed;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"apk-explorer-"+System.currentTimeMillis()+".zip"),20);});}
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==20){File source=exportFile;exportFile=null;if(result==RESULT_OK&&data!=null&&source!=null){Uri uri=data.getData();io.execute(()->{try(InputStream in=new FileInputStream(source);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Destino no disponible");in.transferTo(out);showMessage("ZIP exportado");}catch(Exception ex){showMessage(ex.getMessage());}finally{source.delete();}});}else if(source!=null)source.delete();}}
+
+    // ---------- sessions ----------
+    private void saveReference(){
+        if(s.archive==null)return;
+        final File selected=s.archive;
+        Runnable save=()->io.execute(()->{try{
+            JSONObject valid=ArchiveValidator.validate(selected);if(!valid.optBoolean("ok"))throw new IOException(getString(R.string.session_unreadable));
+            store.setReference(selected);boolean visualOnly=!valid.optBoolean("route_ok");
+            handler.post(()->{s.reference=selected;go("compare");if(visualOnly)showMessage(getString(R.string.reference_visual_only));});
+        }catch(Exception e){showMessage(e.getMessage());}});
+        if(s.reference==null){save.run();return;}
+        new AlertDialog.Builder(this).setTitle(R.string.change_reference_title).setMessage(R.string.change_reference_body)
+            .setPositiveButton(R.string.use_as_reference,(d,w)->save.run()).setNegativeButton(R.string.cancel,null).show();
+    }
+    private void showHistory(){io.execute(()->{
+        List<SessionStore.Session> all=store.list();
+        handler.post(()->{
+            if(destroyed)return;
+            if(all.isEmpty()){showMessage(getString(R.string.no_sessions));return;}
+            boolean comparing=s.page.equals("compare");
+            screen.sessions(all,x->{s.archive=x.file;go(comparing&&!x.reference?"compare":"results");},this::deleteSession);
+        });
+    });}
+    private void deleteSession(SessionStore.Session x){io.execute(()->{try{
+        store.delete(x.file);if(x.file.equals(CaptureControlsService.savedArchive))CaptureControlsService.savedArchive=null;
+        File latest=store.latest(),ref=store.reference();
+        handler.post(()->{if(x.file.equals(s.archive))s.archive=latest;s.reference=ref;home();showMessage(getString(R.string.session_deleted));});
+    }catch(Exception e){showMessage(e.getMessage());}});}
+    /** Everything the app keeps: saved sessions, 0.4 leftovers, export temporaries and the engine's own copies. */
+    private void deleteEverything(){
+        if(s.active||collecting||CaptureControlsService.saving||CaptureControlsService.alive){showMessage(getString(R.string.wait_saving));return;}
+        final IExplorer e=service;
+        io.execute(()->{try{
+            store.wipe();
+            File[] temporary=getCacheDir().listFiles((dir,name)->name.startsWith("export-review-"));if(temporary!=null)for(File f:temporary)f.delete();
+            CaptureControlsService.savedArchive=null;
+            boolean engineToo=e!=null&&e.clear();
+            handler.post(()->{s.archive=null;s.reference=null;s.resumeInfo="";exportFile=null;finishedId=currentSession;home();showMessage(getString(engineToo?R.string.all_deleted:R.string.all_deleted_not_engine));});
+        }catch(Exception ex){showMessage(ex.getMessage());}});
+    }
+
+    // ---------- export ----------
+    private void reviewExport(File file){
+        if(file==null){showMessage(getString(R.string.no_sessions));return;}
+        ExportReview.show(this,file,reviewed->{exportFile=reviewed;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_TITLE,"apk-explorer-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmm",Locale.ROOT).format(new Date())+".zip"),PICK_DESTINATION);});
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_DESTINATION)return;
+        final File source=exportFile;exportFile=null;if(source==null)return;
+        if(result!=RESULT_OK||data==null||data.getData()==null){source.delete();return;}
+        final Uri uri=data.getData();
+        io.execute(()->{
+            try(InputStream in=new FileInputStream(source);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException();in.transferTo(out);showMessage(getString(R.string.exported));}
+            catch(Exception e){showMessage(getString(R.string.export_failed));}
+            finally{source.delete();}
+        });
+    }
     /** Only ExportReview temporaries in our cache survive a rotation; nothing else may be deleted later. */
     private File exportTemp(String name){if(name==null||!name.matches("export-review-[0-9A-Za-z_-]+\\.zip"))return null;File f=new File(getCacheDir(),name);return f.isFile()?f:null;}
-    private String appName(String pkg){try{return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception e){return pkg;}}
-    private void connect(){try{refreshConnection();if(!Shizuku.pingBinder()){Intent launch=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");startActivity(launch!=null?launch:new Intent(Intent.ACTION_VIEW,Uri.parse("https://shizuku.rikka.app/download/")));return;}
-        if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED){Shizuku.requestPermission(1);return;}if(connecting)return;connecting=true;refreshConnection();home();Shizuku.bindUserService(serviceArgs,connection);
-    }catch(Exception ex){connecting=false;refreshConnection();showMessage(ex.getMessage());}}
-    private void githubDialog(){EditText repo=new EditText(this);repo.setHint("propietario/repositorio");repo.setText(getPreferences(0).getString("repo",""));new AlertDialog.Builder(this).setTitle("Repositorio de GitHub").setView(repo).setPositiveButton("Abrir",(d,w)->{String value=repo.getText().toString().trim();if(!value.matches("[\\w.-]+/[\\w.-]+")){showMessage("Indica propietario/repositorio");return;}getPreferences(0).edit().putString("repo",value).apply();startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+value+"/releases")));}).setNegativeButton("Cancelar",null).show();}
-    private void showMessage(String value){handler.post(()->{if(destroyed)return;message=value==null?"Error sin detalle":value;if(screen!=null)screen.setStatus(message);Toast.makeText(this,message,Toast.LENGTH_LONG).show();});}
-    @Override protected void onDestroy(){destroyed=true;handler.removeCallbacksAndMessages(null);Shizuku.removeRequestPermissionResultListener(permission);io.shutdown();super.onDestroy();}
 }

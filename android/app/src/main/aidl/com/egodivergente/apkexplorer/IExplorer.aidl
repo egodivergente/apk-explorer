@@ -12,4 +12,6 @@ interface IExplorer {
     String startObserve(String packageName, int maxScreens) = 7;
     String capture() = 8;
     String statusData() = 9;
+    void language(String tag) = 10;
+    boolean clear() = 11;
 }
