@@ -47,8 +47,9 @@ final class ExplorerUi {
     private ScrollView scroll;
     /** Last preview shown, so drawing the page again does not flash an empty card. */
     private static File previewFile;
+    private static Locale previewLanguage;
     private static Preview preview;
-    private static final class Preview { String title="", detail=""; final List<Bitmap> thumbs=new ArrayList<>(); }
+    private static final class Preview { String title="", detail="", reason=""; final List<Bitmap> thumbs=new ArrayList<>(); }
 
     ExplorerUi(Activity a,State s,Events events){this.a=a;this.s=s;this.events=events;}
 
@@ -194,16 +195,16 @@ final class ExplorerUi {
         }
         LinearLayout result=card(root);TextView summary=title(result,str(R.string.session_saved),21);TextView detail=text(result,"",14,MUTED);LinearLayout previews=new LinearLayout(a);result.addView(previews);
         final File file=s.archive;
-        if(file.equals(previewFile)&&preview!=null)fill(preview,summary,detail,previews);
+        if(file.equals(previewFile)&&preview!=null&&Locale.getDefault().equals(previewLanguage))fill(preview,summary,detail,previews);
         else new Thread(()->{
             Preview p=new Preview();
             try(ZipFile zip=new ZipFile(file)){
                 JSONObject report=GalleryView.readAgent(zip);JSONArray screens=report.getJSONArray("states");
                 p.title=name(report.getString("package"));
                 String version=report.optString("app_version"),state=report.optString("status"),reason=AuditReport.shownReason("",report.optString("stop_reason",state.equals("error")?report.optString("error",state):""));
-                p.detail=captures(screens.length())+" · "+mode(ArchiveValidator.modeOf(report))+(version.isEmpty()?"":" · v"+version)+(reason.isEmpty()?"":"\n"+capital(reason));
+                p.detail=captures(screens.length())+" · "+mode(ArchiveValidator.modeOf(report))+(version.isEmpty()?"":" · v"+version);p.reason=capital(reason);
                 for(int i=0;i<Math.min(3,screens.length());i++){Bitmap b=GalleryView.decode(zip,screens.getJSONObject(i).getString("image"),dp(190));if(b!=null)p.thumbs.add(b);}
-                a.runOnUiThread(()->{if(a.isDestroyed())return;previewFile=file;preview=p;fill(p,summary,detail,previews);});
+                a.runOnUiThread(()->{if(a.isDestroyed())return;previewFile=file;previewLanguage=Locale.getDefault();preview=p;fill(p,summary,detail,previews);});
             }catch(Exception e){a.runOnUiThread(()->summary.setText(R.string.session_unreadable));}
         },"session-preview").start();
         button(root,str(R.string.see_captures),true,events::gallery);
@@ -213,7 +214,9 @@ final class ExplorerUi {
     }
     private static String capital(String v){return v.isEmpty()?v:v.substring(0,1).toUpperCase(Locale.getDefault())+v.substring(1);}
     private void fill(Preview p,TextView summary,TextView detail,LinearLayout previews){
-        summary.setText(p.title);detail.setText(p.detail);previews.removeAllViews();
+        summary.setText(p.title);
+        boolean said=p.reason.isEmpty()||s.message!=null&&s.message.toLowerCase(Locale.ROOT).contains(p.reason.toLowerCase(Locale.ROOT));
+        detail.setText(said?p.detail:p.detail+"\n"+p.reason);previews.removeAllViews();
         for(int i=0;i<p.thumbs.size();i++){
             ImageView view=new ImageView(a);view.setImageBitmap(p.thumbs.get(i));view.setContentDescription(str(R.string.preview_of,i+1));view.setScaleType(ImageView.ScaleType.FIT_CENTER);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(190),1);lp.setMargins(dp(3),dp(12),dp(3),0);previews.addView(view,lp);view.setOnClickListener(v->{press(v);events.gallery();});
