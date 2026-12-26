@@ -15,7 +15,7 @@ public class AgentPolicyTest {
 
     @Before public void english() { Txt.use("en"); }
 
-    @Test public void defaultAllowsOnlyDebuggable() {
+    @Test public void defaultAllowsOnlyDebuggable() throws Exception {
         AgentPolicy p = AgentPolicy.parse(new String[0]);
         assertTrue(p.allows("com.me.app", true));
         assertFalse(p.allows("com.bank.app", false));
@@ -23,20 +23,20 @@ public class AgentPolicyTest {
         assertEquals("debuggable apps", p.describe());
     }
 
-    @Test public void allowListInEveryForm() {
+    @Test public void allowListInEveryForm() throws Exception {
         AgentPolicy p = AgentPolicy.parse(new String[]{"--allow", "com.a.one,com.b.two", "--allow=com.c.three", "--allow", " com.d.four , "});
         for (String pkg : new String[]{"com.a.one", "com.b.two", "com.c.three", "com.d.four"}) assertTrue(pkg, p.allows(pkg, false));
         assertFalse(p.allows("com.e.five", false));
         assertEquals("debuggable apps + com.a.one, com.b.two, com.c.three, com.d.four", p.describe());
     }
 
-    @Test public void allowAnyOpensEverything() {
+    @Test public void allowAnyOpensEverything() throws Exception {
         AgentPolicy p = AgentPolicy.parse(new String[]{"--allow-any"});
         assertTrue(p.allows("com.bank.app", false));
         assertTrue(p.describe().contains("--allow-any"));
     }
 
-    @Test public void languageAndHelp() {
+    @Test public void languageAndHelp() throws Exception {
         assertEquals("es", AgentPolicy.parse(new String[]{"--lang", "es"}).language);
         assertEquals("en", AgentPolicy.parse(new String[]{"--lang=en"}).language);
         assertEquals("", AgentPolicy.parse(new String[0]).language);
@@ -44,14 +44,14 @@ public class AgentPolicyTest {
         assertTrue(AgentPolicy.parse(new String[]{"--help"}).help);
     }
 
-    @Test public void badOptionsAreRefused() {
+    @Test public void badOptionsAreRefused() throws Exception {
         String[][] bad = {{"--allow"}, {"--allow", "not a package"}, {"--allow=com.ok.app,../etc"}, {"--lang", "fr"}, {"--lang"}, {"--verbose"}, {"com.a.b"}};
         for (String[] args : bad) {
             try { AgentPolicy.parse(args); fail(String.join(" ", args)); } catch (IllegalArgumentException expected) { }
         }
     }
 
-    @Test public void refusalTellsTheAgentToAskThePerson() {
+    @Test public void refusalTellsTheAgentToAskThePerson() throws Exception {
         String r = AgentPolicy.parse(new String[0]).refusal("com.bank.app");
         assertTrue(r.contains("com.bank.app"));
         assertTrue(r.contains("--allow com.bank.app"));
@@ -76,7 +76,7 @@ public class AgentPolicyTest {
         }
     }
 
-    @Test public void waitIsClampedNeverRefused() {
+    @Test public void waitIsClampedNeverRefused() throws Exception {
         assertEquals(0, AgentPolicy.waitSeconds(new JSONObject()));
         assertEquals(0, AgentPolicy.waitSeconds(new JSONObject().put("wait_seconds", -4)));
         assertEquals(30, AgentPolicy.waitSeconds(new JSONObject().put("wait_seconds", 30)));

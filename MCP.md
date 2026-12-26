@@ -67,6 +67,8 @@ rish -c 'CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: 
 
 Por defecto, **solo las apps depurables**: las que estás desarrollando. Cualquier otra la tienes que nombrar tú al arrancar el servidor, con `--allow com.paquete.app` (se repite o se separa con comas); `--allow-any` abre todas. El agente no puede cambiarlo: si pide una app no permitida, recibe una negativa que le dice que te lo pida.
 
+La misma regla vale para leer: las capturas de una sesión solo llegan al agente si su app está permitida en ese momento.
+
 Esto frena un error del agente o una instrucción inyectada en lo que lee. No protege de alguien que ya tenga una shell en tu móvil.
 
 ## Herramientas
@@ -81,7 +83,7 @@ Esto frena un error del agente o una instrucción inyectada en lo que lee. No pr
 | `list_screens` | Capturas en orden: número, título, sección y camino que llevó a cada una. |
 | `get_screen` | Una captura como imagen (JPEG o PNG, tamaño máximo opcional) y sus controles y textos con límites en px y tamaño en dp. |
 | `get_overview` | Hasta 9 capturas numeradas en una sola imagen. |
-| `replay` | Repite un recorrido terminado sobre la versión instalada ahora, para comparar antes y después. |
+| `replay` | Repite un recorrido terminado sobre la versión instalada ahora, para comparar antes y después: con el `session_id` de referencia o con el `agent.json` de un ZIP exportado. |
 | `export` | ZIP de la sesión en el móvil, con el mismo formato que la app, listo para `adb pull`. |
 | `list_sessions`, `delete_session` | Sesiones guardadas y borrado. |
 
@@ -92,7 +94,8 @@ Flujo típico: `list_apps`, `explore`, `status` con `wait_seconds=50` hasta que 
 - El recorrido usa la app instalada **con tus datos y tu sesión**. Evita comprar, enviar, borrar, interruptores y campos de texto, pero ninguna regla es perfecta: usa una cuenta de prueba si dentro hay algo importante.
 - Los campos de texto y las contraseñas se tapan de negro antes de guardar. **El resto de lo visible no se oculta, y cada imagen que pide el agente llega a su proveedor de IA.**
 - Una sesión cada vez por móvil, también frente a la app: la segunda recibe un aviso y no toca nada.
-- Las sesiones de los agentes van en `/data/local/tmp/apk-explorer-agent/`, aparte de las de la app. Se guardan las 10 últimas; `delete_session` borra una.
+- Las sesiones de los agentes van en `/data/local/tmp/apk-explorer-agent/`, aparte de las de la app y de las de `explorer.py`. Se guardan las 10 últimas; `delete_session` borra una.
+- Arranca el servidor siempre de la misma forma (ADB, o `rish` sin root): con root, sus carpetas pueden quedar fuera del alcance de ADB.
 - Cada recorrido se detiene a los 8 minutos o a las 160 acciones, y hasta 20 capturas por sesión. La cobertura siempre es parcial.
 
 ## Sin MCP

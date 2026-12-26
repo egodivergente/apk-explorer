@@ -16,6 +16,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 
 import native_engine
 
@@ -101,30 +102,61 @@ class Phone:
         return self.prefix + [line]
 
 
-def check(argv, timeout=60):
-    """Starts the server, asks for its tools as a client would, and stops it."""
+def check(argv, timeout=90):
+    """Starts the server, asks what a client would ask first (and which apps are allowed), and closes it."""
     requests = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize",
          "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "apk-explorer-check", "version": "1"}}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_apps", "arguments": {}}},
     ]
-    p = subprocess.run(argv, input="".join(json.dumps(r) + "\n" for r in requests), capture_output=True,
-                       text=True, encoding="utf-8", timeout=timeout)
-    replies = {}
-    for line in p.stdout.splitlines():
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, encoding="utf-8", errors="replace")
+    replies, errors = {}, []
+    reader = threading.Thread(target=lambda: errors.extend(p.stderr), daemon=True)
+    reader.start()
+    timer = threading.Timer(timeout, p.kill)
+    timer.start()
+    try:
+        p.stdin.write("".join(json.dumps(r) + "\n" for r in requests))
+        p.stdin.flush()
+        # Keep our end open until the last answer: closing it tells the server the client is gone.
+        for line in p.stdout:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and "id" in message:
+                replies[message["id"]] = message
+            if len(replies) == 3:
+                break
+        p.stdin.close()
+        p.wait(timeout=40)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        p.kill()
+        p.wait(timeout=10)
+    finally:
+        timer.cancel()
+    reader.join(timeout=5)
+    for stream in (p.stdin, p.stdout, p.stderr):
         try:
-            message = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(message, dict) and "id" in message:
-            replies[message["id"]] = message
-    if 1 not in replies or 2 not in replies or "result" not in replies[2]:
-        raise RuntimeError("el servidor no respondió como se esperaba: " + (p.stderr.strip() or p.stdout.strip() or f"salida {p.returncode}")[-600:])
+            stream.close()
+        except (OSError, ValueError):
+            pass
+    if any(i not in replies or "result" not in replies[i] for i in (1, 2, 3)):
+        detail = "".join(errors).strip() or f"salida {p.returncode}"
+        raise RuntimeError("el servidor no respondió como se esperaba: " + detail[-600:])
     info = replies[1]["result"]
-    ready = next((line for line in p.stderr.splitlines() if "ready" in line), "")
+    apps = {}
+    content = replies[3]["result"].get("content") or [{}]
+    try:
+        apps = json.loads(content[0].get("text", "{}"))
+    except ValueError:
+        pass
     return {"server": info.get("serverInfo", {}).get("version"), "protocol": info.get("protocolVersion"),
-            "tools": [t["name"] for t in replies[2]["result"].get("tools", [])], "ready": ready}
+            "tools": [t["name"] for t in replies[2]["result"].get("tools", [])],
+            "allowed": apps.get("allowed", ""), "apps": [a.get("package") for a in apps.get("apps", [])]}
 
 
 def main(argv=None):
@@ -150,8 +182,8 @@ def main(argv=None):
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             fail(str(exc))
         print(f"Móvil: {phone.label} · APK Explorer {app['version_name']} · protocolo MCP {result['protocol']}")
-        if result["ready"]:
-            print(result["ready"])
+        print(f"Puede explorar: {result['allowed']}")
+        print("Apps permitidas ahora: " + (", ".join(result["apps"]) or "ninguna (instala una compilación depurable o añade --allow PAQUETE)"))
         print(f"{len(result['tools'])} herramientas: " + ", ".join(result["tools"]))
         return 0
     # The agent talks straight to the phone: stdin, stdout and stderr are inherited, nothing is buffered here.

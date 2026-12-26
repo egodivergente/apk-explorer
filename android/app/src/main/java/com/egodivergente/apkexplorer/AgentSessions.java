@@ -25,7 +25,7 @@ import org.json.JSONObject;
  */
 final class AgentSessions {
     static final String ROOT = "/data/local/tmp/apk-explorer-agent";
-    /** Finished sessions kept on the phone when a new one starts; older ones are deleted. */
+    /** Sessions kept on the phone after a new one has run; older ones are deleted. */
     static final int KEEP = 10;
     /** Report files the engine writes next to the captures (see Engine.writeReports). */
     static final List<String> REPORTS = Arrays.asList("agent.json", "route.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json");
@@ -123,7 +123,7 @@ final class AgentSessions {
         try { return Long.parseLong(name.substring(name.indexOf('-') + 1)); } catch (RuntimeException e) { return folder.lastModified(); }
     }
 
-    /** Deletes old finished sessions, keeping the newest {@code keep}. The session named {@code spare} is never deleted. */
+    /** Deletes old sessions, keeping the newest {@code keep} besides {@code spare}, which is never deleted. */
     static int prune(File root, int keep, String spare) throws JSONException {
         int kept = 0, deleted = 0;
         for (JSONObject s : list(root)) {

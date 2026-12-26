@@ -57,7 +57,7 @@ def replay(reference, output, apk, adb, serial):
                               capture_output=True, text=True, timeout=timeout)
 
     model = run("shell", "getprop", "ro.product.model").stdout.strip()
-    engine = None if apk else native_engine.require(lambda line: run("shell", line).stdout)["apk"]
+    engine = None if apk else native_engine.require(lambda line: run("shell", line, check=False).stdout)["apk"]
     with tempfile.TemporaryDirectory() as temporary:
         plan = Path(temporary) / "route.json"
         plan.write_bytes(raw)

@@ -24,6 +24,12 @@ public class ScreenTreeTest {
             + "<node text=\"Hoja\" content-desc=\"Hoja inferior\" class=\"android.widget.TextView\" clickable=\"false\" window=\"1\" bounds=\"[0,2000][1080,2100]\"/>"
             + "</node></hierarchy>";
 
+    private static int[] ints(JSONArray a) throws Exception {
+        int[] out = new int[a.length()];
+        for (int i = 0; i < out.length; i++) out[i] = a.getInt(i);
+        return out;
+    }
+
     @Test public void controlsCarryLabelsBoundsAndDp() throws Exception {
         JSONObject t = ScreenTree.summary(XML, 480, 100);
         assertEquals(480, t.getInt("density_dpi"));
@@ -37,8 +43,8 @@ public class ScreenTreeTest {
         assertEquals("com.me:id/row", row.getString("id"));
         assertTrue(row.getBoolean("checked"));
         assertTrue(row.getBoolean("checkable"));
-        assertArrayEquals(new Object[]{0, 200, 1080, 344}, row.getJSONArray("bounds").toList().toArray());
-        assertArrayEquals(new Object[]{360, 48}, row.getJSONArray("size_dp").toList().toArray());
+        assertArrayEquals(new int[]{0, 200, 1080, 344}, ints(row.getJSONArray("bounds")));
+        assertArrayEquals(new int[]{360, 48}, ints(row.getJSONArray("size_dp")));
         assertFalse(row.has("window"));
     }
 
@@ -75,10 +81,10 @@ public class ScreenTreeTest {
 
     @Test public void unknownDensityFallsBackTo320() throws Exception {
         JSONObject row = ScreenTree.summary(XML, 0, 100).getJSONArray("controls").getJSONObject(0);
-        assertArrayEquals(new Object[]{540, 72}, row.getJSONArray("size_dp").toList().toArray());
+        assertArrayEquals(new int[]{540, 72}, ints(row.getJSONArray("size_dp")));
     }
 
-    @Test public void doctypeIsRefused() {
+    @Test public void doctypeIsRefused() throws Exception {
         String evil = "<?xml version=\"1.0\"?><!DOCTYPE h [<!ENTITY x SYSTEM \"file:///etc/hosts\">]><hierarchy><node text=\"&x;\" clickable=\"true\" bounds=\"[0,0][1,1]\"/></hierarchy>";
         try { ScreenTree.summary(evil, 480, 10); fail(); } catch (Exception expected) { }
     }

@@ -48,6 +48,8 @@ public final class Engine implements Runnable {
     static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
     static final long DISK_LIMIT=60L*1024*1024;
     static final String ROOT="/data/local/tmp/apk-explorer";
+    /** Working folders of one-shot runs started from a computer with {@link #main}. */
+    static final String PC_ROOT="/data/local/tmp/apk-explorer-pc";
     /** Internal markers, never shown as they are. */
     private static final String NO_WINDOWS="\u0000no-windows", ON_TOP="\u0000on-top:";
     private static final String REFUSED_ES="No capturada: ", REFUSED_EN="Not captured: ";
@@ -549,7 +551,10 @@ public final class Engine implements Runnable {
     private void write(String name,byte[] bytes)throws IOException{
         File f=new File(dir,name);File parent=f.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+parent);
         if(diskBytes+bytes.length>DISK_LIMIT)throw new DiskFull();
-        try(FileOutputStream out=new FileOutputStream(f)){out.write(bytes);}
+        // Readers (an agent asking for a capture while the session runs) never see half a file.
+        File tmp=new File(dir,name+".tmp");
+        try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);}
+        if(!tmp.renameTo(f)){tmp.delete();throw new IOException(Txt.t("No se pudo guardar ","Could not save ")+name);}
         diskBytes+=bytes.length;
     }
     private void capture(Obs o,ExplorationModel.Screen s)throws Exception{
@@ -600,27 +605,31 @@ public final class Engine implements Runnable {
 
     // ---------- exploration ----------
     public void run() {
-        String lockProblem="";
         try{
             lock=EngineLock.tryAcquire(new File(EngineLock.PATH));
-            if(lock==null){refuseBusy();return;}
-        }catch(Exception e){lockProblem=human(e);}
-        runLocked(lockProblem);
+        }catch(Exception e){
+            // Without the lock two sessions could drive the phone at once: refuse rather than guess.
+            refuse(Txt.t("No se puede usar el cerrojo de sesiones ("+human(e)+"). Borra "+EngineLock.PATH+" por ADB y vuelve a intentarlo.",
+                "The session lock cannot be used ("+human(e)+"). Delete "+EngineLock.PATH+" over ADB and try again."),false);
+            return;
+        }
+        if(lock==null){refuse(Txt.t("Ya hay otra sesión de APK Explorer en marcha en este móvil, en la app o en un agente.","Another APK Explorer session is already running on this phone, in the app or in an agent."),true);return;}
+        runLocked();
     }
-    /** Another session (the app's or an agent's) owns the engine: nothing on disk is touched and nothing is opened. */
-    private void refuseBusy(){
-        String why=Txt.t("Ya hay otra sesión de APK Explorer en marcha en este móvil, en la app o en un agente.","Another APK Explorer session is already running on this phone, in the app or in an agent.");
-        try{report.put("package",pkg).put("mode",mode()).put("session_id",sessionId).put("schema",2).put("status","error").put("error",why).put("busy",true);}catch(JSONException ignored){}
+    /** The session cannot own the engine: nothing on disk is touched and nothing is opened. */
+    private void refuse(String why,boolean busy){
+        try{report.put("package",pkg).put("mode",mode()).put("session_id",sessionId).put("schema",2).put("status","error").put("error",why).put("busy",busy).put("refused",true);}catch(JSONException ignored){}
         resultReason=why;status=why;
         failPendingCapture(refused(why));
         running=false;state="error";
     }
     boolean refusedAsBusy(){return report.optBoolean("busy");}
-    private void runLocked(String lockProblem) {
+    /** Refused before it started (busy or no lock): it has no folder and must not clean up anyone else's. */
+    boolean refusedAtStart(){return report.optBoolean("refused");}
+    private void runLocked() {
         String result="finished_partial";
         startedAt=System.currentTimeMillis();
         try {
-            if(!lockProblem.isEmpty())report.put("lock_warning",lockProblem);
             report.put("package",pkg).put("coverage_complete",false).put("mode",mode())
                 .put("display_mode",observe?"physical_display_observation":"native_virtual_display")
                 .put("session_id",sessionId).put("schema",2).put("replay",replay!=null).put("started_at",startedAt)
@@ -641,6 +650,7 @@ public final class Engine implements Runnable {
             result=observe?runObserve():replay!=null?runReplay():runExplore();
         } catch(Throwable e){result="error";Throwable cause=e;while(cause instanceof java.lang.reflect.InvocationTargetException&&cause.getCause()!=null)cause=cause.getCause();try{report.put("error",human(cause)).put("error_detail",cause.toString());}catch(Exception ignored){} }
         finally {
+          try{
             try{if(ui!=null)UiAutomation.class.getMethod("disconnect").invoke(ui);}catch(Exception ignored){}
             // Observe mode never owns a display, so it never releases one.
             try{if(display!=null){display.release();report.put("display_released",true);}}catch(Exception e){result="error";try{report.put("cleanup_error",Txt.t("no se pudo cerrar la pantalla virtual","the virtual display could not be closed")).put("error_detail",e.toString());}catch(Exception ignored){}}
@@ -655,9 +665,12 @@ public final class Engine implements Runnable {
             failPendingCapture(refused(Txt.t("la observación terminó","observing has ended")));
             shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?0:replay!=null?route.length():model.actionsDone;
             status=finalStatus(result);
+          }finally{
+            // Whatever failed above, the next session (in the app or an agent) must not find the engine taken.
             if(lock!=null){lock.close();lock=null;}
             running=false;
             state=result.equals("error")?"error":"finished";
+          }
         }
     }
     private String finalStatus(String result){
@@ -1032,9 +1045,18 @@ public final class Engine implements Runnable {
         }
     }
 
+    /** Removes this run's working folder and those left by older runs that never finished (a later one may be running). */
+    private static void cleanPcRoot(File root,Engine e){
+        try{
+            for(JSONObject s:AgentSessions.list(root)){
+                String id=s.getString("session_id");
+                if(id.equals(e.id())||AgentSessions.started(new File(root,id))<AgentSessions.started(e.sessionFolder()))AgentSessions.delete(new File(root,id));
+            }
+        }catch(Exception ex){ex.printStackTrace();}
+    }
     /**
      * Explicit shell QA entrypoint; not an exported Android component. Same safety policy as the app. Agents should use
-     * {@link Mcp} instead. A new session goes to the agents' folder, never to the app's.
+     * {@link Mcp} instead. A new session works in {@link #PC_ROOT}, never in the app's folder or the agents'.
      */
     public static void main(String[] args)throws Exception {
         Looper.prepareMainLooper();
@@ -1044,15 +1066,15 @@ public final class Engine implements Runnable {
         if(args.length>3&&args[3].equals("resume"))e=new Engine(ctx,args[0],Integer.parseInt(args[1]),true);
         else if(args.length>3)e=new Engine(ctx,args[0],Integer.parseInt(args[1]),new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[3])),StandardCharsets.UTF_8));
         else e=new Engine(ctx,args[0],Integer.parseInt(args[1]));
-        if(!e.resume){
-            File root=new File(AgentSessions.ROOT);
-            if(root.isDirectory()||root.mkdirs())AgentSessions.prune(root,AgentSessions.KEEP-1,null);
-            e.inFolder(new File(root,e.id()));
-        }
+        // One-shot runs from a computer (explorer.py --inspect, replay_capture.py): the archive is what they keep, so the
+        // working folder is apart from the app's and the agents' and goes away once the archive is written.
+        File pcRoot=new File(PC_ROOT);
+        if(!e.resume)e.inFolder(new File(pcRoot,e.id()));
         new Thread(()->{e.run();
-            // The folder stays readable by an MCP server (list_sessions, get_screen) like a session it started.
-            if(!e.resume)try{e.writeReports();}catch(Exception ex){ex.printStackTrace();}
-            try(OutputStream out=new FileOutputStream(args[2])){e.writeZip(out);System.out.println(e.status);}catch(Exception ex){ex.printStackTrace();}System.exit(e.report.optString("status").equals("error")?1:0);}).start();
+            boolean saved=false;
+            try(OutputStream out=new FileOutputStream(args[2])){e.writeZip(out);saved=true;System.out.println(e.status);}catch(Exception ex){ex.printStackTrace();}
+            if(!e.resume&&!e.refusedAtStart()&&saved)cleanPcRoot(pcRoot,e);
+            System.exit(e.report.optString("status").equals("error")?1:0);}).start();
         Looper.loop();
     }
 }

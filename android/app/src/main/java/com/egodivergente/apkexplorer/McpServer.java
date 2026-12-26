@@ -12,7 +12,7 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 
 /**
- * Model Context Protocol over stdio: one JSON-RPC 2.0 message per line in, one per line out. Only tools, no resources or
+ * Model Context Protocol over stdio: one JSON-RPC 2.0 message per line in, one per line out, no batches. Only tools, no resources or
  * prompts. Tool calls run on the executor so a long one (waiting for a session) never holds up a ping. Plain Java,
  * tested on the JVM; the Android side is {@link AgentTools} and the entry point {@link Mcp}.
  */
@@ -71,11 +71,10 @@ final class McpServer {
         Object message;
         try { message = new JSONTokener(line).nextValue(); }
         catch (JSONException e) { send(error(null, -32700, "Parse error")); return; }
-        if (message instanceof JSONArray) {
-            JSONArray batch = (JSONArray) message;
-            if (batch.length() == 0) { send(error(null, -32600, "Invalid Request")); return; }
-            for (int i = 0; i < batch.length(); i++) handle(batch.opt(i));
-        } else handle(message);
+        // Batches were dropped from MCP in 2025-06-18 and no client sends them; answering their members one by one
+        // would not be valid JSON-RPC either, so they are refused as a whole.
+        if (message instanceof JSONArray) { send(error(null, -32600, "Batch requests are not supported")); return; }
+        handle(message);
     }
 
     private void handle(Object message) {

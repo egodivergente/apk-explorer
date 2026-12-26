@@ -67,6 +67,8 @@ rish -c 'CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: 
 
 By default, **only debuggable apps**: the ones you are developing. Any other app must be named by you when starting the server, with `--allow com.package.app` (repeat it or separate with commas); `--allow-any` opens them all. The agent cannot change this: asking for an app that is not allowed returns a refusal telling it to ask you.
 
+The same rule applies to reading: the captures of a session reach the agent only if its app is allowed at that moment.
+
 This stops an agent's mistake or an instruction injected in what it reads. It does not protect against someone who already has a shell on your phone.
 
 ## Tools
@@ -81,7 +83,7 @@ This stops an agent's mistake or an instruction injected in what it reads. It do
 | `list_screens` | Captures in order: number, title, section and the path that led to each. |
 | `get_screen` | One capture as an image (JPEG or PNG, optional maximum size) with its controls and texts, bounds in px and size in dp. |
 | `get_overview` | Up to 9 numbered captures on one image. |
-| `replay` | Repeats a finished run on the version installed now, to compare before and after. |
+| `replay` | Repeats a finished run on the version installed now, to compare before and after: with the reference `session_id` or with the `agent.json` of an exported ZIP. |
 | `export` | ZIP of the session on the phone, in the same layout as the app's, ready for `adb pull`. |
 | `list_sessions`, `delete_session` | Stored sessions and deletion. |
 
@@ -92,7 +94,8 @@ Typical flow: `list_apps`, `explore`, `status` with `wait_seconds=50` until it e
 - A run uses the installed app **with your data and your session**. It avoids buying, sending, deleting, toggles and text fields, but no rule is perfect: use a test account if there is anything important inside.
 - Text fields and passwords are painted black before saving. **Everything else visible is not hidden, and every image the agent fetches reaches its AI provider.**
 - One session at a time per phone, also against the app: the second one gets a notice and touches nothing.
-- Agent sessions live in `/data/local/tmp/apk-explorer-agent/`, apart from the app's. The 10 newest are kept; `delete_session` removes one.
+- Agent sessions live in `/data/local/tmp/apk-explorer-agent/`, apart from the app's and from `explorer.py`'s. The 10 newest are kept; `delete_session` removes one.
+- Start the server the same way every time (ADB, or `rish` without root): as root, its folders may end up out of ADB's reach.
 - A run stops after 8 minutes or 160 actions, with up to 20 captures per session. Coverage is always partial.
 
 ## Without MCP

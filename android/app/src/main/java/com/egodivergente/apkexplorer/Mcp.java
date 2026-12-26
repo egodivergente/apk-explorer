@@ -44,7 +44,10 @@ public final class Mcp {
             try { server.serve(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))); }
             catch (Exception e) { System.err.println("apk-explorer mcp: input closed: " + e); }
             // The client is gone: a session still running would keep its virtual display.
-            tools.shutdown(15000);
+            tools.shutdown(25000);
+            // Answers still on their way (a client may close its end right after asking) are sent before leaving.
+            calls.shutdown();
+            try { calls.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
             System.exit(0);
         }, "mcp-stdin");
         input.start();

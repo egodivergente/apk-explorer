@@ -40,7 +40,7 @@ public class AgentSessionsTest {
 
     private File session(String id) { File f = new File(root, id); f.mkdirs(); return f; }
 
-    @Test public void idsAreOnlySessionNames() {
+    @Test public void idsAreOnlySessionNames() throws Exception {
         assertTrue(AgentSessions.validId("explore-1798300000000"));
         assertTrue(AgentSessions.validId("observe-1"));
         assertTrue(AgentSessions.validId("replay-42"));
@@ -48,7 +48,7 @@ public class AgentSessionsTest {
             assertFalse(String.valueOf(bad), AgentSessions.validId(bad));
     }
 
-    @Test public void folderRefusesAnythingElse() {
+    @Test public void folderRefusesAnythingElse() throws Exception {
         assertEquals(new File(root, "explore-5"), AgentSessions.folder(root, "explore-5"));
         try { AgentSessions.folder(root, "../../data"); fail(); } catch (IllegalArgumentException expected) { }
     }
@@ -187,7 +187,7 @@ public class AgentSessionsTest {
         assertFalse(s.exists());
     }
 
-    @Test public void humanSizes() {
+    @Test public void humanSizes() throws Exception {
         assertEquals("2 KB", AgentSessions.human(2048));
         assertEquals("1.5 MB", AgentSessions.human(1536L * 1024));
         assertEquals("explore-1.zip", AgentSessions.archiveName("explore-1"));

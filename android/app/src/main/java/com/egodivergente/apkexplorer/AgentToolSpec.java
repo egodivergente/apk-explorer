@@ -49,7 +49,8 @@ final class AgentToolSpec {
                 "Stop the running session and keep what it captured. Waits up to 15 s for it to close its virtual display.",
                 props().put("session_id", str("Session id")), arr("session_id"), annotations(false, false, true, false)));
         t.put(tool("list_screens", "List captures",
-                "Captures of a session in the order they were taken: number, title, section, route (labels that led there) and file names. Works while it runs and after it ends.",
+                "Captures of a session in the order they were taken: number, title, section, route (labels that led there) and file names. Works while it runs and after it ends. "
+                + "Captures can only be read for apps the server allows now.",
                 props().put("session_id", str("Session id")), arr("session_id"), readOnly()));
         t.put(tool("get_screen", "Get a capture",
                 "One capture as an image, plus a summary of its hierarchy: controls and texts with bounds in px and size in dp. "
@@ -64,15 +65,15 @@ final class AgentToolSpec {
                 props().put("session_id", str("Session id")).put("page", integer("Page of 9 captures, from 1", 1, 999)), arr("session_id"), readOnly()));
         t.put(tool("replay", "Repeat a run",
                 "Repeat a finished explore session on the app as it is installed now, keeping a screen at the same steps, to compare before and after a change. "
-                + "Give reference_session_id, or route with the content of route.json from an exported ZIP. Returns a new session_id.",
-                props().put("reference_session_id", str("A finished explore session")).put("route", new JSONObject().put("type", "object").put("description", "route.json of an export")),
+                + "Give reference_session_id, or route with the content of agent.json from an exported ZIP (route.json alone keeps a screen at every step and is refused when that is over 20). Returns a new session_id.",
+                props().put("reference_session_id", str("A finished explore session")).put("route", new JSONObject().put("type", "object").put("description", "agent.json of an export (or its route.json)")),
                 null, acting()));
         t.put(tool("export", "Export a session",
                 "Write a ZIP of a finished session on the phone (agent.json, REPORT.md, route.json, screens/…, the same layout as the app's export) and return its path, "
                 + "to copy it with `adb pull` or, from Termux, `rish -c 'cat PATH' > file.zip`. Treat it as private evidence.",
                 props().put("session_id", str("Session id")), arr("session_id"), annotations(false, false, true, false)));
         t.put(tool("list_sessions", "List sessions",
-                "Agent sessions kept on the phone, newest first. The " + AgentSessions.KEEP + " most recent are kept; older ones are deleted when a new one starts.",
+                "Agent sessions kept on the phone, newest first, with `readable` false when the server does not allow that app now. The " + AgentSessions.KEEP + " most recent are kept; older ones are deleted after a new one runs.",
                 props(), null, readOnly()));
         t.put(tool("delete_session", "Delete a session",
                 "Delete a session, its captures and its export from the phone. Refused while it runs.",

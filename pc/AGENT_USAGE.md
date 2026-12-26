@@ -8,8 +8,11 @@ Esta página cubre los comandos de una sola vez.
 
 `--inspect` y `replay_capture.py` ejecutan el motor de APK Explorer instalada en el móvil
 (1.1.0 o posterior), el mismo de la app: pantalla virtual, sin tocar la pantalla física,
-con sus reglas de seguridad y los campos de texto y contraseñas tapados. No instalan ni
-empujan nada. Si el móvil no tiene esa versión, `--inspect` usa el explorador antiguo del
+con sus reglas de seguridad y los campos de texto y contraseñas tapados. El motor no se
+empuja: corre desde la app instalada. Solo se instala algo si pasas un APK a `--inspect`,
+como antes, y `replay_capture.py --apk` empuja la compilación que le indiques. Cada sesión
+trabaja en `/data/local/tmp/apk-explorer-pc/` y se borra de ahí cuando el ZIP llega al PC.
+Si el móvil no tiene esa versión, `--inspect` usa el explorador antiguo del
 PC, que toca la pantalla física, y lo avisa por `stderr`; `--legacy-engine` lo fuerza.
 El manifiesto dice cuál se usó en `engine`: `native` o `legacy`.
 

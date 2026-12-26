@@ -33,6 +33,9 @@ import com.egodivergente.apkexplorer.McpServer.ToolError;
  */
 final class AgentTools implements McpServer.Tools {
     private static final int TREE_LIMIT = 160, OVERVIEW_PAGE = 9;
+    /** Above this a PNG goes as JPEG: base64 grows it by a third, and clients refuse images over about 5 MB. */
+    private static final int MAX_PNG_BYTES = 3_500_000;
+    private static final java.util.regex.Pattern XML_PACKAGE = java.util.regex.Pattern.compile("package=\"([A-Za-z][\\w.]{0,254})\"");
     private final Context context;
     private final AgentPolicy policy;
     private final File root;
@@ -58,7 +61,7 @@ final class AgentTools implements McpServer.Tools {
             case "get_screen": return getScreen(a);
             case "get_overview": return overview(a);
             case "export": return export(a);
-            case "list_sessions": return Result.json(new JSONObject().put("folder", root.getPath()).put("sessions", new JSONArray(AgentSessions.list(root))));
+            case "list_sessions": return listSessions();
             case "delete_session": return delete(a);
             default: throw new McpServer.UnknownTool(name);
         }
@@ -81,6 +84,48 @@ final class AgentTools implements McpServer.Tools {
         try { ai = context.getPackageManager().getApplicationInfo(pkg, 0); }
         catch (PackageManager.NameNotFoundException e) { throw new ToolError(Txt.t("App no instalada: ", "App not installed: ") + pkg); }
         if (!policy.allows(pkg, debuggable(ai))) throw new ToolError(policy.refusal(pkg));
+    }
+
+    /** Whether the agent may explore the app now; an app no longer installed counts as not debuggable. */
+    private boolean allowedNow(String pkg) {
+        try { return policy.allows(pkg, debuggable(context.getPackageManager().getApplicationInfo(pkg, 0))); }
+        catch (PackageManager.NameNotFoundException e) { return policy.allows(pkg, false); }
+    }
+
+    /** The app a session captured: from the running engine, its report or, for an interrupted one, its first hierarchy. */
+    private String sessionPackage(String id, File folder) throws Exception {
+        Engine e = live(id);
+        if (e != null) return e.packageName();
+        JSONObject report = AgentSessions.report(folder);
+        if (report != null && !report.optString("package").isEmpty()) return report.optString("package");
+        for (JSONObject s : AgentSessions.screens(folder)) {
+            File xml = AgentSessions.entry(folder, s.optString("xml"));
+            if (xml == null || xml.length() > ActionPolicy.MAX_JSON_BYTES * 4L) continue;
+            java.util.regex.Matcher m = XML_PACKAGE.matcher(new String(Files.readAllBytes(xml.toPath()), StandardCharsets.UTF_8));
+            if (m.find()) return m.group(1);
+        }
+        return "";
+    }
+
+    /**
+     * A session whose captures may go to the agent: reading them sends them to its model, so the same rule as exploring
+     * applies, with the configuration the server has now (a session made earlier with --allow-any stays closed without it).
+     */
+    private File readable(String id) throws Exception {
+        File folder = existing(id);
+        String pkg = sessionPackage(id, folder);
+        if (!pkg.isEmpty() && !allowedNow(pkg)) throw new ToolError(policy.refusal(pkg));
+        return folder;
+    }
+
+    private Result listSessions() throws Exception {
+        JSONArray out = new JSONArray();
+        for (JSONObject s : AgentSessions.list(root)) {
+            String pkg = s.optString("package");
+            if (!pkg.isEmpty()) s.put("readable", allowedNow(pkg));
+            out.put(s);
+        }
+        return Result.json(new JSONObject().put("folder", root.getPath()).put("sessions", out));
     }
 
     private Result listApps(boolean all) throws Exception {
@@ -115,7 +160,14 @@ final class AgentTools implements McpServer.Tools {
         String plan;
         if (a.has("route")) {
             Object r = a.get("route");
-            plan = r instanceof JSONObject ? r.toString() : String.valueOf(r);
+            String bad = Txt.t("«route» debe ser el agent.json o el route.json de un ZIP exportado.", "\"route\" must be the agent.json or the route.json of an exported ZIP.");
+            JSONObject given;
+            try { given = r instanceof JSONObject ? (JSONObject) r : new JSONObject(String.valueOf(r)); }
+            catch (JSONException x) { throw new ToolError(bad); }
+            // agent.json carries the route and the screens the reference kept; route.json alone keeps one at every step.
+            JSONObject inner = given.optJSONObject("route");
+            try { plan = (inner != null && given.has("states") ? ActionPolicy.withCaptureSteps(new JSONObject(inner.toString()), given.optJSONArray("states")) : given).toString(); }
+            catch (JSONException x) { throw new ToolError(bad); }
         } else {
             File folder = existing(AgentPolicy.sessionArg(a, "reference_session_id"));
             File route = new File(folder, "route.json");
@@ -126,8 +178,15 @@ final class AgentTools implements McpServer.Tools {
             plan = ActionPolicy.withCaptureSteps(parsed, report.optJSONArray("states")).toString();
         }
         String pkg;
-        try { pkg = ActionPolicy.parsePlan(plan, null).getString("package"); }
-        catch (IllegalArgumentException e) { throw new ToolError(e.getMessage()); }
+        int keeps;
+        try {
+            JSONObject parsed = ActionPolicy.parsePlan(plan, null);
+            pkg = parsed.getString("package");
+            keeps = ActionPolicy.captureSteps(parsed).size();
+        } catch (IllegalArgumentException e) { throw new ToolError(e.getMessage()); }
+        if (keeps > AgentPolicy.MAX_SCREENS)
+            throw new ToolError(Txt.t("Ese recorrido guardaría " + keeps + " capturas, una por paso: el route.json solo no dice qué pantallas guardó la referencia. Pasa el agent.json del ZIP exportado.",
+                    "That run would keep " + keeps + " captures, one per step: route.json alone does not say which screens the reference kept. Pass the agent.json of the exported ZIP instead."));
         checkAllowed(pkg);
         Engine e;
         try { e = new Engine(context, pkg, AgentPolicy.MAX_SCREENS, plan); }
@@ -141,12 +200,15 @@ final class AgentTools implements McpServer.Tools {
                 throw new ToolError(Txt.t("Ya hay una sesión en marcha: ", "A session is already running: ") + current.id()
                         + Txt.t(". Espera a que termine o llama a stop.", ". Wait for it to end or call stop."));
             if (!root.isDirectory() && !root.mkdirs()) throw new ToolError(Txt.t("No se pudo crear ", "Could not create ") + root);
-            AgentSessions.prune(root, AgentSessions.KEEP - 1, null);
             e.inFolder(AgentSessions.folder(root, e.id()));
             current = e;
             worker = new Thread(() -> {
                 e.run();
                 try { e.writeReports(); } catch (Exception x) { System.err.println("apk-explorer mcp: reports not written: " + x); }
+                // Old sessions go only after this one ran: a refused one (busy) must not delete anything.
+                if (!e.refusedAtStart()) {
+                    try { AgentSessions.prune(root, AgentSessions.KEEP - 1, e.id()); } catch (Exception x) { System.err.println("apk-explorer mcp: prune: " + x); }
+                }
             }, "agent-" + e.id());
             worker.start();
         }
@@ -159,11 +221,11 @@ final class AgentTools implements McpServer.Tools {
     }
 
     private JSONObject statusOf(Engine e) throws JSONException {
+        // Read the engine first: if it ends right now, the worker is still alive writing its reports, and that is "saving".
+        JSONObject s = e.statusData();
         Thread w;
         synchronized (lock) { w = e == current ? worker : null; }
-        boolean saving = !e.running && w != null && w.isAlive();
-        JSONObject s = e.statusData();
-        if (saving) s.put("state", "saving").put("running", true);
+        if (!s.optBoolean("running") && w != null && w.isAlive()) s.put("state", "saving").put("running", true);
         s.put("folder", e.sessionFolder().getPath());
         if (!s.optBoolean("running")) {
             JSONObject report = AgentSessions.report(e.sessionFolder());
@@ -257,11 +319,13 @@ final class AgentTools implements McpServer.Tools {
         String id = AgentPolicy.sessionArg(a, "session_id");
         Engine e = live(id);
         if (e != null && !ended(e)) throw new ToolError(Txt.t("Esa sesión sigue en marcha.", "That session is still running."));
-        File folder = existing(id);
+        File folder = readable(id);
         if (AgentSessions.report(folder) == null) throw new ToolError(Txt.t("Esa sesión no terminó bien y no tiene informe.", "That session did not end properly and has no report."));
-        File zip = new File(folder, AgentSessions.archiveName(id)), tmp = new File(folder, AgentSessions.archiveName(id) + ".tmp");
+        // A name of its own: two exports at once must not write into the same file.
+        File zip = new File(folder, AgentSessions.archiveName(id)), tmp = new File(folder, AgentSessions.archiveName(id) + "." + System.nanoTime() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) { AgentSessions.zip(folder, out); }
-        if (!tmp.renameTo(zip)) throw new ToolError(Txt.t("No se pudo guardar el ZIP", "The ZIP could not be saved"));
+        catch (IOException x) { tmp.delete(); throw x; }
+        if (!tmp.renameTo(zip)) { tmp.delete(); throw new ToolError(Txt.t("No se pudo guardar el ZIP", "The ZIP could not be saved")); }
         return Result.json(new JSONObject().put("session_id", id).put("path", zip.getPath()).put("bytes", zip.length())
                 .put("size", AgentSessions.human(zip.length())).put("adb", "adb pull " + zip.getPath())
                 .put("termux", "rish -c 'cat " + zip.getPath() + "' > " + zip.getName()));
@@ -270,7 +334,7 @@ final class AgentTools implements McpServer.Tools {
     // ---------- captures ----------
     private Result listScreens(JSONObject a) throws Exception {
         String id = AgentPolicy.sessionArg(a, "session_id");
-        File folder = existing(id);
+        File folder = readable(id);
         Engine e = live(id);
         JSONObject out = new JSONObject().put("session_id", id).put("running", e != null && !ended(e)).put("screens", new JSONArray(AgentSessions.screens(folder)));
         JSONObject report = AgentSessions.report(folder);
@@ -298,7 +362,7 @@ final class AgentTools implements McpServer.Tools {
 
     private Result getScreen(JSONObject a) throws Exception {
         String id = AgentPolicy.sessionArg(a, "session_id");
-        File folder = existing(id);
+        File folder = readable(id);
         int number = AgentPolicy.positive(a, "number", 0, 9999);
         if (number == 0) throw new ToolError("number: 1-9999");
         JSONObject s = screen(folder, number);
@@ -309,6 +373,9 @@ final class AgentTools implements McpServer.Tools {
         int maxSide = AgentPolicy.positive(a, "max_side", 0, 4000);
         if (maxSide != 0 && maxSide < 160) throw new ToolError("max_side: 160-4000");
         byte[] png = Files.readAllBytes(image.toPath());
+        if (!completePng(png)) throw new ToolError(Txt.t("La captura aún se está guardando; pídela otra vez en un momento.", "The capture is still being saved; ask for it again in a moment."));
+        boolean tooLarge = format.equals("png") && maxSide == 0 && png.length > MAX_PNG_BYTES;
+        if (tooLarge) format = "jpeg";
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(png, 0, png.length, bounds);
@@ -334,6 +401,7 @@ final class AgentTools implements McpServer.Tools {
         }
         JSONObject info = new JSONObject(s.toString()).put("session_id", id).put("width", w).put("height", h)
                 .put("captured_size", new JSONArray(new int[]{bounds.outWidth, bounds.outHeight}));
+        if (tooLarge) info.put("format_note", Txt.t("El PNG pasa de 3,5 MB: va en JPEG. Para PNG, indica max_side.", "The PNG is over 3.5 MB: sent as JPEG. For PNG, give max_side."));
         if (a.optBoolean("include_tree", true)) {
             File xml = AgentSessions.entry(folder, s.optString("xml"));
             if (xml != null) {
@@ -348,7 +416,7 @@ final class AgentTools implements McpServer.Tools {
 
     private Result overview(JSONObject a) throws Exception {
         String id = AgentPolicy.sessionArg(a, "session_id");
-        File folder = existing(id);
+        File folder = readable(id);
         int page = AgentPolicy.positive(a, "page", 1, 999);
         List<JSONObject> all = AgentSessions.screens(folder);
         int pages = Math.max(1, (all.size() + OVERVIEW_PAGE - 1) / OVERVIEW_PAGE);
@@ -387,6 +455,13 @@ final class AgentTools implements McpServer.Tools {
         sheet.recycle();
         return new Result().addImage(Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP), "image/jpeg")
                 .addText(new JSONObject().put("session_id", id).put("page", page).put("pages", pages).put("screens", listed).toString());
+    }
+
+    /** The whole file is there: PNG signature at the start and the IEND chunk at the end. */
+    static boolean completePng(byte[] b) {
+        int n = b.length;
+        return n >= 20 && (b[0] & 0xff) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G'
+                && b[n - 8] == 'I' && b[n - 7] == 'E' && b[n - 6] == 'N' && b[n - 5] == 'D';
     }
 
     /** Decodes at about the size it will be drawn, so a page of nine captures never holds nine full bitmaps. */
