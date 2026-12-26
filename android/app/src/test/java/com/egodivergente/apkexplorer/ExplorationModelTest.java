@@ -111,6 +111,38 @@ public class ExplorationModelTest {
         }
         assertTrue(reason, reason.startsWith("estancado") || reason.equals("completo"));
     }
+
+    /** Same loop as Engine when a control opens another app: at once, or late, once the tap already looked like it did nothing. */
+    private static void leaveAndReturn(boolean late) {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        app.screens.get("search").items.add(new SimApp.Item("Código fuente", "external", false, false, 40, 700, 680, 820));
+        List<Boolean> openers = new ArrayList<>(); String reason = "pasos";
+        for (int step = 0; step < 300; step++) {
+            if (app.outside && !late) { openers.add(m.externalExit("Chrome")); app.restart(); }
+            SimApp.Obs o = app.observe();
+            ExplorationModel.Seen seen = m.observe(o.sig, o.hash, o.cands, o.title, o.section);
+            if (seen.isNew) { captures.add(seen.screen.title); m.markCaptured(seen.screen, "x.png", "x.xml"); }
+            ExplorationModel.Decision d = m.next(o.cands);
+            if (d.type == ExplorationModel.Decision.Type.STOP) { reason = d.reason; break; }
+            if (app.outside) { openers.add(m.externalExit("Chrome")); app.restart(); continue; }
+            m.performed(d);
+            if (d.type == ExplorationModel.Decision.Type.CLICK) app.click(d.act.label);
+            else if (d.type == ExplorationModel.Decision.Type.BACK) app.back();
+            else app.restart();
+        }
+        assertEquals("completo", reason);
+        assertEquals("every screen is still captured", 9, captures.size());
+        assertEquals("the control is known, and tapped once", Collections.singletonList(true), openers);
+        assertEquals(1, Collections.frequency(app.clicked, "Código fuente"));
+        assertEquals(1, m.externalExits);
+        for (ExplorationModel.Screen s : m.screens.values()) for (ExplorationModel.Act a : s.acts) if (a.label.equals("Código fuente")) assertEquals("sale de la app (Chrome)", a.reason);
+        int out = 0;
+        for (ExplorationModel.Edge e : m.edges) if (e.label.equals("Código fuente")) { assertEquals("externo", e.outcome); out++; }
+        assertEquals(1, out);
+    }
+    @Test public void aControlThatOpensAnotherAppDoesNotEndTheRun() { leaveAndReturn(false); }
+    @Test public void anotherAppThatOpensLateIsBlamedOnTheControlThatOpenedIt() { leaveAndReturn(true); }
+
     @Test public void aTabWhoseDestinationIsKnownIsNotClickedFromEveryScreen() {
         ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp();
         assertEquals("completo", run(m, app, new ArrayList<>(), 300, 99));

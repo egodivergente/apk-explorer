@@ -75,7 +75,7 @@ public final class ExplorationModel {
     public int maxDepth = 4, observations, duplicateObservations, actionsDone, navigationActions, restarts, loops, noProgress, externalExits;
     public String current = "", landing = "", stopReason = "";
     public boolean forceRestart;
-    private Pending last;
+    private Pending last, lastClick;
     private final Deque<String> recent = new ArrayDeque<>();
     /** Actions not found on screen during the current decision; skipped for good only after repeated absence. */
     private final Set<Act> excluded = new HashSet<>();
@@ -311,18 +311,26 @@ public final class ExplorationModel {
             default: return;
         }
         last = p;
+        lastClick = p.type.equals("click") ? p : null;
     }
 
     /** The click could not be delivered. */
     public void actionFailed(Decision d, String why) {
-        last = null;
+        last = null; lastClick = null;
         if (d.act != null) { d.act.status = "skipped"; d.act.reason = Txt.t("no se pudo pulsar: ", "could not be tapped: ") + why; }
         events.add(new Event("error", Txt.t("No se pudo pulsar «", "Could not tap «") + (d.act == null ? "?" : d.act.label) + "»: " + why, current, actionsDone));
     }
 
-    /** The last action left the audited app (another package, launcher, system dialog). */
-    public void externalExit(String what) {
+    /**
+     * The last action left the audited app (another package, launcher, system dialog).
+     * @return whether the control that did it is known. An app that opens late looks at first like a tap without effect.
+     */
+    public boolean externalExit(String what) {
         Pending p = last; last = null;
+        boolean late = p == null && lastClick != null && !edges.isEmpty() && edges.get(edges.size() - 1).outcome.equals("sin_efecto")
+                && edges.get(edges.size() - 1).key.equals(lastClick.actKey) && edges.get(edges.size() - 1).from.equals(lastClick.from);
+        if (late) { p = lastClick; edges.remove(edges.size() - 1); }
+        lastClick = null;
         externalExits++;
         Screen from = p == null ? null : screens.get(p.from);
         if (p != null && p.type.equals("click") && from != null) {
@@ -332,6 +340,7 @@ public final class ExplorationModel {
         }
         events.add(new Event("warn", Txt.t("La acción llevó fuera de la app: ", "The action led out of the app: ") + what, current, actionsDone));
         Pending r = new Pending(); r.type = "recover"; r.from = current; last = r;
+        return p != null && p.type.equals("click");
     }
 
     public void markCaptured(Screen s, String image, String xml) { s.captured = true; s.image = image; s.xml = xml; }

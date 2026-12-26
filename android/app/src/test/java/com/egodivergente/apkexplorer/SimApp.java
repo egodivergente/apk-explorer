@@ -19,6 +19,8 @@ final class SimApp {
     final List<String> clicked = new ArrayList<>();
     String root = "home";
     int restarts;
+    /** Another app is on top, opened by a control whose target is "external". */
+    boolean outside;
 
     SimApp() { build(); restart(); }
 
@@ -55,7 +57,7 @@ final class SimApp {
 
     String current() { return stack.peekFirst(); }
 
-    void restart() { stack.clear(); stack.push(root); restarts++; }
+    void restart() { stack.clear(); stack.push(root); restarts++; outside = false; }
 
     void back() { if (stack.size() > 1) stack.pop(); }
 
@@ -63,6 +65,7 @@ final class SimApp {
         clicked.add(label);
         Scr s = screens.get(current());
         for (Item i : s.items) if (i.label.equals(label)) {
+            if (i.target.equals("external")) { outside = true; return; }
             if (i.toggle || i.target.equals(s.id)) return;
             if (i.tab) { stack.clear(); stack.push(i.target); return; }
             stack.push(i.target);

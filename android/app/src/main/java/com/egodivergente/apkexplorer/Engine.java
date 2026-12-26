@@ -45,7 +45,7 @@ public final class Engine implements Runnable {
     static final int W=720, H=1600;
     static final long CAPTURE_WAIT_MS=6000, CAPTURE_ANSWER_MS=20000;
     static final long SESSION_MS=8*60*1000L, SETTLE_MAX_MS=7000, SETTLE_LOADING_MS=6500;
-    static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS;
+    static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
     static final long DISK_LIMIT=60L*1024*1024;
     static final String ROOT="/data/local/tmp/apk-explorer";
     /** Internal markers, never shown as they are. */
@@ -623,6 +623,19 @@ public final class Engine implements Runnable {
         String why=AuditReport.shownReason(result,resultReason);
         return Txt.t("Terminado","Finished")+" · "+Txt.captures(model.capturedCount())+(why.isEmpty()?"":" · "+why);
     }
+    /**
+     * A control of the audited app opened another one. Nothing is pressed there: the audited app is started again on top,
+     * that control is not tried twice and it stays out of the route, so repeating the run does not leave the app either.
+     */
+    private boolean returnFrom(String who){
+        boolean opener=model.externalExit(appName(who));
+        int last=route.length()-1;
+        if(opener&&last>=0&&"click".equals(route.optJSONObject(last).optString("kind")))route.remove(last);
+        if(!tryLaunchFresh())return false;
+        route.put(restartStep());
+        return true;
+    }
+    private static JSONObject restartStep(){try{return new JSONObject().put("kind","restart");}catch(org.json.JSONException e){throw new IllegalStateException(e);}}
     private void stopAtForeign(String who){
         String name=appName(who);
         model.externalExit(name);
@@ -641,12 +654,21 @@ public final class Engine implements Runnable {
             model.performed(d);route.put(new JSONObject().put("kind","restart"));
         }
         Obs obs=settleApp(800);
-        int recoveries=0;
+        int recoveries=0,exits=0;
         loop:
         while(!stop&&System.currentTimeMillis()<deadline){
             if(model.actionsDone-actionsAtStart>=MAX_ACTIONS){resultReason=Txt.t("límite de acciones (","action limit (")+MAX_ACTIONS+")";break;}
             if(!obs.owned){
-                if(!obs.foreignPkg.isEmpty()&&!obs.foreignPkg.equals(NO_WINDOWS)){result="external_boundary";stopAtForeign(obs.foreignPkg);break;}
+                if(!obs.foreignPkg.isEmpty()&&!obs.foreignPkg.equals(NO_WINDOWS)){
+                    String who=obs.foreignPkg;
+                    // Another app before the first tap, or one that comes back every time, is not something a control did.
+                    if(model.actionsDone==actionsAtStart||++exits>MAX_EXITS){result="external_boundary";stopAtForeign(who);break;}
+                    if(!returnFrom(who))break;
+                    if(obs.bitmap!=null&&!obs.bitmap.isRecycled())obs.bitmap.recycle();
+                    obs=settleApp(1500);
+                    if(!obs.owned){result="external_boundary";stopAtForeign(who);break;}
+                    continue;
+                }
                 if(++recoveries>8){result="external_boundary";resultReason=Txt.t("la app se cierra una y otra vez","the app keeps closing");break;}
                 model.externalExit(Txt.t("sin ventana","no window"));
                 if(!tryLaunchFresh())break;
@@ -674,7 +696,7 @@ public final class Engine implements Runnable {
                 case CLICK:{
                     String changed=revalidate(obs,d.cand.nodeIndex);
                     if(stop)break loop;
-                    if(changed!=null&&changed.startsWith(ON_TOP)){result="external_boundary";stopAtForeign(changed.substring(ON_TOP.length()));break loop;}
+                    if(changed!=null&&changed.startsWith(ON_TOP)){obs.owned=false;obs.foreignPkg=changed.substring(ON_TOP.length());continue;}
                     UiNode u=obs.top.get(d.cand.nodeIndex);
                     JSONObject selected=selectorOf(u);
                     model.performed(d);
@@ -686,7 +708,7 @@ public final class Engine implements Runnable {
                 case BACK:{
                     guard();
                     String foreign=foreignTop();
-                    if(foreign!=null&&!foreign.equals(NO_WINDOWS)){result="external_boundary";stopAtForeign(foreign);break loop;}
+                    if(foreign!=null&&!foreign.equals(NO_WINDOWS)){obs.owned=false;obs.foreignPkg=foreign;continue;}
                     model.performed(d);route.put(new JSONObject().put("kind","back"));
                     if(!tryBack()){model.error(Txt.t("«Atrás» no respondió; se reinicia la app","Back did not respond; the app is restarted"),"");if(!tryLaunchFresh())break loop;min=1500;}
                     break;}
