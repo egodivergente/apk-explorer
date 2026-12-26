@@ -1052,6 +1052,7 @@ public final class Engine implements Runnable {
                 String id=s.getString("session_id");
                 if(id.equals(e.id())||AgentSessions.started(new File(root,id))<AgentSessions.started(e.sessionFolder()))AgentSessions.delete(new File(root,id));
             }
+            if(!root.delete()&&root.isDirectory())System.err.println(Txt.t("Queda otra sesión del PC en ","Another PC session is left in ")+root);
         }catch(Exception ex){ex.printStackTrace();}
     }
     /**

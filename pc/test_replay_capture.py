@@ -105,6 +105,34 @@ class ReplayRouteTests(unittest.TestCase):
         engine = next(c for c in calls if c[0] == "shell" and "app_process" in c[1])
         self.assertTrue(engine[1].startswith("CLASSPATH='" + installed + "' app_process / com.egodivergente.apkexplorer.Engine test.app 20 "))
 
+    def test_replay_keeps_the_screens_the_reference_kept(self):
+        route = {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}] * 3}
+        states = [{"route_step": 0}, {"route_step": 2}, {"route_step": 2}, {"route_step": True},
+                  {"route_step": 9}, {"route_step": -1}, {}, "x"]
+        for report, expected in (({"states": states}, [0, 2]), ({"states": [{}]}, None), (None, None)):
+            pushed = []
+
+            def fake_run(argv, **kwargs):
+                if argv[3] == "push" and str(argv[5]).endswith(".json"):
+                    pushed.append(json.loads(Path(argv[4]).read_text(encoding="utf-8")))
+                if argv[3] == "pull":
+                    with zipfile.ZipFile(argv[5], "w") as z:
+                        z.writestr("agent.json", json.dumps({"status": "replay_complete", "states": [{}, {}]}))
+                return subprocess.CompletedProcess(argv, 0, "Pixel", "")
+
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                reference = base / "reference.zip"
+                with zipfile.ZipFile(reference, "w") as archive:
+                    archive.writestr("route.json", json.dumps(route))
+                    if report is not None:
+                        archive.writestr("agent.json", json.dumps(report))
+                with patch("replay_capture.subprocess.run", side_effect=fake_run):
+                    replay(reference, base / "out.zip", base / "app.apk", "adb", "test")
+                self.assertEqual(len(pushed), 1)
+                self.assertEqual(pushed[0].get("capture_steps"), expected)
+                self.assertEqual(pushed[0]["steps"], route["steps"])
+
     def test_old_app_is_refused_with_instructions(self):
         route = {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}]}
 

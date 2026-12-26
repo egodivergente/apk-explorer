@@ -17,6 +17,18 @@ import zipfile
 import native_engine
 
 
+def with_capture_steps(route, raw, report):
+    """The route to push: with the steps at which the reference kept a screen, as the app does, so that
+    the replay keeps the same screens. Without that list the engine keeps one after every step."""
+    states = report.get("states") if isinstance(report, dict) else None
+    last = len(route["steps"])
+    kept = sorted({s["route_step"] for s in states or [] if isinstance(s, dict)
+                   and type(s.get("route_step")) is int and 0 <= s["route_step"] <= last})
+    if not kept:
+        return raw
+    return json.dumps({**route, "capture_steps": kept}, ensure_ascii=False).encode("utf-8")
+
+
 def replay(reference, output, apk, adb, serial):
     """Replays the route of `reference` into the new ZIP `output`. `apk` None runs the engine of the installed app."""
     if output.exists():
@@ -50,6 +62,7 @@ def replay(reference, output, apk, adb, serial):
                 or ("route_total_steps" in report and (type(report["route_total_steps"]) is not int or report["route_total_steps"] != len(route["steps"])))
                 or (reported_route is not None and reported_route != route)):
             raise ValueError("Evidence report indicates an incomplete or inconsistent route")
+    plan_bytes = with_capture_steps(route, raw, report)
     prefix = "/data/local/tmp/apk-explorer-" + uuid.uuid4().hex
 
     def run(*args, timeout=30, check=True):
@@ -60,7 +73,7 @@ def replay(reference, output, apk, adb, serial):
     engine = None if apk else native_engine.require(lambda line: run("shell", line, check=False).stdout)["apk"]
     with tempfile.TemporaryDirectory() as temporary:
         plan = Path(temporary) / "route.json"
-        plan.write_bytes(raw)
+        plan.write_bytes(plan_bytes)
         try:
             if engine is None:
                 run("push", str(apk), prefix + ".apk", timeout=90)
