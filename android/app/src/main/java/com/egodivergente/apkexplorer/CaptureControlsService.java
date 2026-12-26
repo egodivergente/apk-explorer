@@ -72,11 +72,13 @@ public final class CaptureControlsService extends Service {
         String message=state.optString("message");
         if(!message.equals(lastNotification)){getSystemService(NotificationManager.class).notify(50,notification(message,"observe".equals(state.optString("mode"))));lastNotification=message;}
     }
+    /** Colorized: Android keeps it first in the shade, so Capture is one swipe away however many notifications there are. */
     private Notification notification(String message,boolean observe){
         Intent open=new Intent(this,MainActivity.class);
         PendingIntent view=PendingIntent.getActivity(this,50,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(GalleryView.ACCENT).setContentTitle(getString(R.string.app_name))
-            .setContentText(message).setContentIntent(view).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE);
+        int cut=message.lastIndexOf(" · ");if(cut+4>message.length())cut=-1;
+        Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(GalleryView.SURFACE).setColorized(true).setContentTitle(cut<0?message:message.substring(0,cut))
+            .setContentText(cut<0?null:Character.toUpperCase(message.charAt(cut+3))+message.substring(cut+4)).setContentIntent(view).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE);
         if(observe){
             Intent capture=new Intent(this,CaptureActionActivity.class).setAction(CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             b.addAction(new Notification.Action.Builder(null,getString(R.string.capture),PendingIntent.getActivity(this,51,capture,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE)).build());
