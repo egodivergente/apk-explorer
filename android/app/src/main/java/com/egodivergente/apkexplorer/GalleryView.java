@@ -21,7 +21,10 @@ public final class GalleryView {
 
     static final class Shot {
         final int index; final String image, title, section;
+        /** Set when the shot lives in another session than the rest of the viewer. */
+        ZipFile from;
         Shot(int index,String image,String title,String section){this.index=index;this.image=image;this.title=title;this.section=section;}
+        Shot(ZipFile from,String image,String title){this(0,image,title,"");this.from=from;}
     }
 
     private GalleryView(){}
@@ -38,11 +41,14 @@ public final class GalleryView {
             String section=mode.equals("explore")?s.optString("section",""):mode.equals("replay")?Txt.t("Repetición","Repeated run"):Txt.t("Capturas","Captures");
             if(section.isEmpty())section="General";
             String title=s.optString("title","");
-            if(title.isEmpty())title=mode.equals("replay")?Txt.t("Paso ","Step ")+s.optInt("route_step",i):Txt.t("Captura ","Capture ")+(i+1);
+            if(title.isEmpty())title=mode.equals("replay")?step(s.optInt("route_step",i)):Txt.t("Captura ","Capture ")+(i+1);
             out.computeIfAbsent(section,k->new ArrayList<>()).add(new Shot(i,s.optString("image"),title,section));
         }
         return out;
     }
+
+    /** Step 0 is the screen the run starts from. */
+    static String step(int n){return n==0?Txt.t("Inicio","Start"):Txt.t("Paso ","Step ")+n;}
 
     public static void show(Activity a,File archive){
         Dialog dialog=fullScreen(a);
@@ -106,7 +112,7 @@ public final class GalleryView {
             Bitmap b=cache.get(s.image);thumb.setImageBitmap(b);
             if(b==null&&loading.add(s.image)){
                 try{io.execute(()->{
-                    Bitmap decoded=decode(zip,s.image,240);
+                    Bitmap decoded=decode(zip,s.image,dp(a,120));
                     a.runOnUiThread(()->{loading.remove(s.image);if(decoded!=null){cache.put(s.image,decoded);if(s.image.equals(thumb.getTag()))thumb.setImageBitmap(decoded);}});
                 });}catch(RejectedExecutionException ignored){}
             }
@@ -142,7 +148,7 @@ public final class GalleryView {
             prev.setEnabled(at[0]>0);next.setEnabled(at[0]<shots.size()-1);
             image.setImageBitmap(null);image.setContentDescription(s.title);
             int wanted=at[0];
-            try{io.execute(()->{Bitmap b=decode(zip,s.image,2048);a.runOnUiThread(()->{if(at[0]!=wanted||!dialog.isShowing())return;if(b==null)title.setText(R.string.image_failed);else image.setImageBitmap(b);});});}catch(RejectedExecutionException ignored){}
+            try{io.execute(()->{Bitmap b=decode(s.from==null?zip:s.from,s.image,4096);a.runOnUiThread(()->{if(at[0]!=wanted||!dialog.isShowing())return;if(b==null)title.setText(R.string.image_failed);else image.setImageBitmap(b);});});}catch(RejectedExecutionException ignored){}
         };
         image.turn=step->{int to=at[0]+step;if(to<0||to>=shots.size())return;at[0]=to;tick(image);load[0].run();};
         prev.setOnClickListener(v->image.turn.accept(-1));
@@ -151,8 +157,6 @@ public final class GalleryView {
         dialog.setOnDismissListener(d->io.shutdownNow());
         dialog.setContentView(root);dialog.show();load[0].run();
     }
-
-    static void viewer(Activity a,ZipFile zip,String entry,String title){viewer(a,zip,Collections.singletonList(new Shot(0,entry,title,"")),0);}
 
     static JSONObject readAgent(ZipFile zip)throws IOException,JSONException{
         ZipEntry e=zip.getEntry("agent.json");
@@ -164,7 +168,7 @@ public final class GalleryView {
         }
     }
 
-    /** Decodes one PNG entry downsampled so its longest side stays near maxSide. */
+    /** Decodes one PNG entry so that its longest side is at most maxSide, smoothly scaled. */
     static Bitmap decode(ZipFile zip,String name,int maxSide){
         if(!ArchiveValidator.safeName(name)||!name.endsWith(".png"))return null;
         try{
@@ -174,7 +178,12 @@ public final class GalleryView {
             if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth>8192||bounds.outHeight>8192)return null;
             BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=1;
             while(Math.max(bounds.outWidth,bounds.outHeight)/(options.inSampleSize*2)>=maxSide)options.inSampleSize*=2;
-            try(InputStream in=zip.getInputStream(e)){return BitmapFactory.decodeStream(in,null,options);}
+            Bitmap b;try(InputStream in=zip.getInputStream(e)){b=BitmapFactory.decodeStream(in,null,options);}
+            int longest=b==null?0:Math.max(b.getWidth(),b.getHeight());
+            if(longest<=maxSide)return b;
+            Bitmap fit=Bitmap.createScaledBitmap(b,Math.max(1,Math.round(b.getWidth()*(float)maxSide/longest)),Math.max(1,Math.round(b.getHeight()*(float)maxSide/longest)),true);
+            if(fit!=b)b.recycle();
+            return fit;
         }catch(Exception ex){return null;}
     }
 

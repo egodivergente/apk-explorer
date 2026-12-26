@@ -128,7 +128,6 @@
     <string name="reference_no_route">La referencia no tiene un recorrido completo que repetir.</string>
     <string name="reference_visual_only">Guardada como referencia. Sirve para comparar, no para repetir.</string>
     <string name="compare_unpaired">SIN PAREJA</string>
-    <string name="compare_step">Paso %1$d</string>
     <string name="compare_counts">%1$s, %2$d sin pareja</string>
     <string name="unknown_version">versión desconocida</string>
     <string name="pair_by_hand">Emparejar a mano</string>

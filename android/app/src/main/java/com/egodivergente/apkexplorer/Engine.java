@@ -615,7 +615,7 @@ public final class Engine implements Runnable {
         }
     }
     private String finalStatus(String result){
-        if(result.equals("error"))return Txt.t("Error: ","Error: ")+report.optString("error",report.optString("cleanup_error"));
+        if(result.equals("error"))return report.optString("error",report.optString("cleanup_error"));
         if(replay!=null)return (result.equals("replay_complete")?Txt.t("Recorrido repetido","Run repeated"):Txt.t("Recorrido incompleto","Run incomplete"))+" · "+Txt.captures(replayStates.size())+(result.equals("replay_complete")?"":" · "+AuditReport.terminalReason(result,resultReason));
         return Txt.t("Terminado","Finished")+" · "+Txt.captures(model.capturedCount())+" · "+AuditReport.terminalReason(result,resultReason);
     }
@@ -704,7 +704,7 @@ public final class Engine implements Runnable {
     private String inFront(String who){return Txt.t("delante está ","this is in front: ")+appName(who);}
 
     // ---------- replay of a saved route (design comparison) ----------
-    private static String brokenAt(int step){return Txt.t("Recorrido interrumpido en el paso ","Run interrupted at step ")+(step+1)+": ";}
+    private static String brokenAt(int step){return Txt.t("El recorrido se detuvo en el paso ","The run stopped at step ")+(step+1)+": ";}
     private String runReplay()throws Exception{
         String result="finished_partial";
         JSONArray steps=replay.getJSONArray("steps");
@@ -716,7 +716,7 @@ public final class Engine implements Runnable {
             String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
             ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
             write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
-            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count));
+            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count).put("title",titleWithVariant(obs)));
             shownCaptures=replayStates.size();shownActions=count;
             status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.actions(count);
             if(count>=steps.length()){result="replay_complete";break;}

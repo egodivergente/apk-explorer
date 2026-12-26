@@ -113,7 +113,7 @@ public final class ComparisonView {
     static String titleOf(JSONObject agent,int index){
         JSONObject s=agent.optJSONArray("states").optJSONObject(index);
         String t=s==null?"":s.optString("title","");
-        return (index+1)+". "+(t.isEmpty()?Txt.t("Paso ","Step ")+(s==null?index:s.optInt("route_step",index)):t);
+        return (index+1)+". "+(t.isEmpty()?GalleryView.step(s==null?index:s.optInt("route_step",index)):t);
     }
 
     private static String image(JSONObject agent,int index){return agent.optJSONArray("states").optJSONObject(index).optString("image");}
@@ -189,8 +189,7 @@ public final class ComparisonView {
                 LinearLayout card=old instanceof LinearLayout?(LinearLayout)old:pairRow(a);
                 ((TextView)card.getChildAt(0)).setText(pairTitle(a,p,ab,aa));
                 LinearLayout sides=(LinearLayout)card.getChildAt(1);
-                bind(a,(ImageView)sides.getChildAt(0),zb,"b:",image(ab,p.before),side(a,true,ab,p.before),cache,io);
-                bind(a,(ImageView)sides.getChildAt(1),za,"a:",image(aa,p.after),side(a,false,aa,p.after),cache,io);
+                pair(a,(ImageView)sides.getChildAt(0),(ImageView)sides.getChildAt(1),zb,za,ab,aa,p.before,p.after,320,cache,io);
                 return card;
             }
         });
@@ -199,9 +198,11 @@ public final class ComparisonView {
 
     /** One name when the screen kept its title, both when it changed. */
     private static String pairTitle(Activity a,Pair p,JSONObject before,JSONObject after){
-        String b=titleOf(before,p.before).replaceFirst("^\\d+\\. ",""),f=titleOf(after,p.after).replaceFirst("^\\d+\\. ","");
-        return a.getString(R.string.compare_step,p.step)+" · "+(b.equals(f)?b:b+" → "+f);
+        String b=plain(before,p.before),f=plain(after,p.after),step=GalleryView.step(p.step),names=b.equals(f)?b:b+" → "+f;
+        return names.equals(step)?step:step+" · "+names;
     }
+
+    private static String plain(JSONObject agent,int index){return titleOf(agent,index).replaceFirst("^\\d+\\. ","");}
 
     private static LinearLayout pairRow(Activity a){
         LinearLayout card=new LinearLayout(a);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(GalleryView.dp(a,12),GalleryView.dp(a,8),GalleryView.dp(a,12),GalleryView.dp(a,12));
@@ -213,13 +214,21 @@ public final class ComparisonView {
         return card;
     }
 
-    private static void bind(Activity a,ImageView view,ZipFile zip,String side,String entry,String title,LruCache<String,Bitmap> cache,ExecutorService io){
-        String key=side+entry;
-        view.setTag(key);view.setContentDescription(title);
-        view.setOnClickListener(v->{GalleryView.press(v);GalleryView.viewer(a,zip,entry,title);});
+    /** Both sides open the same viewer, so one swipe flips between before and after. */
+    private static void pair(Activity a,ImageView left,ImageView right,ZipFile zb,ZipFile za,JSONObject ab,JSONObject aa,int b,int f,int height,LruCache<String,Bitmap> cache,ExecutorService io){
+        GalleryView.Shot x=new GalleryView.Shot(zb,image(ab,b),a.getString(R.string.before)+": "+plain(ab,b)),y=new GalleryView.Shot(za,image(aa,f),a.getString(R.string.after)+": "+plain(aa,f));
+        List<GalleryView.Shot> both=Arrays.asList(x,y);
+        bind(a,left,"b:",x,()->GalleryView.viewer(a,zb,both,0),height,cache,io);
+        bind(a,right,"a:",y,()->GalleryView.viewer(a,za,both,1),height,cache,io);
+    }
+
+    private static void bind(Activity a,ImageView view,String side,GalleryView.Shot shot,Runnable open,int height,LruCache<String,Bitmap> cache,ExecutorService io){
+        String key=side+shot.image;
+        view.setTag(key);view.setContentDescription(shot.title);
+        view.setOnClickListener(v->{GalleryView.press(v);open.run();});
         Bitmap b=cache.get(key);view.setImageBitmap(b);
         if(b!=null)return;
-        try{io.execute(()->{Bitmap d=GalleryView.decode(zip,entry,360);a.runOnUiThread(()->{if(d==null)return;cache.put(key,d);if(key.equals(view.getTag()))view.setImageBitmap(d);});});}catch(RejectedExecutionException ignored){}
+        try{io.execute(()->{Bitmap d=GalleryView.decode(shot.from,shot.image,GalleryView.dp(a,height));a.runOnUiThread(()->{if(d==null)return;cache.put(key,d);if(key.equals(view.getTag()))view.setImageBitmap(d);});});}catch(RejectedExecutionException ignored){}
     }
 
     private static void manual(Activity a,LinearLayout content,ZipFile zb,ZipFile za,JSONObject ab,JSONObject aa,String reason,ExecutorService io){
@@ -235,8 +244,7 @@ public final class ComparisonView {
         AdapterView.OnItemSelectedListener update=new AdapterView.OnItemSelectedListener(){
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){
                 int b=pickB.getSelectedItemPosition(),f=pickA.getSelectedItemPosition();
-                if(b>=0)bind(a,left,zb,"b:",image(ab,b),side(a,true,ab,b),cache,io);
-                if(f>=0)bind(a,right,za,"a:",image(aa,f),side(a,false,aa,f),cache,io);
+                if(b>=0&&f>=0)pair(a,left,right,zb,za,ab,aa,b,f,420,cache,io);
             }
             public void onNothingSelected(AdapterView<?> p){}
         };

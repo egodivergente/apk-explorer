@@ -90,7 +90,7 @@ public final class ArchiveValidator {
         r.put("package",pkg).put("app_version",agent.optString("app_version","")).put("created_at",agent.optLong("started_at",0));
         String status=agent.optString("status","");r.put("status",status);
         if(!STATUSES.contains(status))errors.add(Txt.t("Estado desconocido en agent.json: ","Unknown status in agent.json: ")+printable(status));
-        else if(status.equals("error"))warnings.add(Txt.t("La captura terminó con error; evidencia parcial: ","The capture ended with an error, so the evidence is partial: ")+printable(agent.optString("error",Txt.t("sin detalle","no details"))));
+        else if(status.equals("error"))warnings.add(Txt.t("Captura parcial. ","Partial capture. ")+printable(agent.optString("error",Txt.t("sin detalle","no details"))));
         r.put("mode",modeOf(agent));
         if(!(agent.opt("environment") instanceof JSONObject))warnings.add(Txt.t("La captura no indica su entorno.","The capture does not state its environment."));
         JSONArray states=agent.optJSONArray("states");

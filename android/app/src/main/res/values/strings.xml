@@ -132,7 +132,6 @@
     <string name="reference_no_route">The reference has no complete run to repeat.</string>
     <string name="reference_visual_only">Saved as the reference. It can be compared, but not repeated.</string>
     <string name="compare_unpaired">WITHOUT A MATCH</string>
-    <string name="compare_step">Step %1$d</string>
     <string name="compare_summary" translatable="false">%1$s · %2$s → %3$s</string>
     <string name="compare_counts">%1$s, %2$d without a match</string>
     <string name="unknown_version">unknown version</string>
