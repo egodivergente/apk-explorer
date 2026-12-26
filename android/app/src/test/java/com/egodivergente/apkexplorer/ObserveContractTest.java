@@ -133,6 +133,13 @@ public class ObserveContractTest {
             assertFalse(st, AuditReport.terminalReason(st, "").isEmpty());
     }
 
+    @Test public void screensDoNotRepeatThatThePersonStopped() {
+        assertEquals("", AuditReport.shownReason("stopped", ""));
+        assertEquals("", AuditReport.shownReason("finished_partial", "observación terminada por la persona"));
+        assertEquals("", AuditReport.shownReason("", ""));
+        assertEquals("límite de capturas (5)", AuditReport.shownReason("finished_partial", "límite de capturas (5)"));
+    }
+
     @Test public void observeReportSaysPartialAndNothingWasPressed() {
         ExplorationModel m = new ExplorationModel();
         AuditReport.Meta meta = new AuditReport.Meta();

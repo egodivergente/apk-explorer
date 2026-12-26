@@ -617,7 +617,8 @@ public final class Engine implements Runnable {
     private String finalStatus(String result){
         if(result.equals("error"))return report.optString("error",report.optString("cleanup_error"));
         if(replay!=null)return (result.equals("replay_complete")?Txt.t("Recorrido repetido","Run repeated"):Txt.t("Recorrido incompleto","Run incomplete"))+" · "+Txt.captures(replayStates.size())+(result.equals("replay_complete")?"":" · "+AuditReport.terminalReason(result,resultReason));
-        return Txt.t("Terminado","Finished")+" · "+Txt.captures(model.capturedCount())+" · "+AuditReport.terminalReason(result,resultReason);
+        String why=AuditReport.shownReason(result,resultReason);
+        return Txt.t("Terminado","Finished")+" · "+Txt.captures(model.capturedCount())+(why.isEmpty()?"":" · "+why);
     }
     private void stopAtForeign(String who){
         String name=appName(who);

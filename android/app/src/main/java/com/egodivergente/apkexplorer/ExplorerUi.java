@@ -200,8 +200,8 @@ final class ExplorerUi {
             try(ZipFile zip=new ZipFile(file)){
                 JSONObject report=GalleryView.readAgent(zip);JSONArray screens=report.getJSONArray("states");
                 p.title=name(report.getString("package"));
-                String version=report.optString("app_version"),state=report.optString("status"),reason=report.optString("stop_reason",state.equals("error")?report.optString("error",state):state);
-                p.detail=captures(screens.length())+" · "+mode(ArchiveValidator.modeOf(report))+(version.isEmpty()?"":" · v"+version)+(reason.isEmpty()?"":"\n"+capital(AuditReport.terminalReason("",reason)));
+                String version=report.optString("app_version"),state=report.optString("status"),reason=AuditReport.shownReason("",report.optString("stop_reason",state.equals("error")?report.optString("error",state):""));
+                p.detail=captures(screens.length())+" · "+mode(ArchiveValidator.modeOf(report))+(version.isEmpty()?"":" · v"+version)+(reason.isEmpty()?"":"\n"+capital(reason));
                 for(int i=0;i<Math.min(3,screens.length());i++){Bitmap b=GalleryView.decode(zip,screens.getJSONObject(i).getString("image"),dp(190));if(b!=null)p.thumbs.add(b);}
                 a.runOnUiThread(()->{if(a.isDestroyed())return;previewFile=file;preview=p;fill(p,summary,detail,previews);});
             }catch(Exception e){a.runOnUiThread(()->summary.setText(R.string.session_unreadable));}

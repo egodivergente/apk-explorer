@@ -16,6 +16,12 @@ public final class AuditReport {
 
     public static boolean observe(Meta meta) { return "observe".equals(meta.mode); }
 
+    /** What the screens add after the capture count. Whoever pressed Stop does not need to be told so; the report still says it. */
+    static String shownReason(String status, String stopReason) {
+        String reason = terminalReason(status, stopReason);
+        return reason.endsWith("por la persona") || reason.endsWith("by the person") ? "" : reason;
+    }
+
     /** Human terminal reason; never empty once a session ended. */
     public static String terminalReason(String status, String stopReason) {
         if (stopReason != null && !stopReason.isEmpty()) return stopReason.equals(ExplorationModel.COMPLETE) ? Txt.t("no quedan acciones seguras pendientes", "no safe actions left") : stopReason;
