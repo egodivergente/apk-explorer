@@ -23,6 +23,12 @@ public final class ExplorationModel {
     /** Title of a screen that shows no heading. */
     static String untitled() { return Txt.t(UNTITLED_ES, UNTITLED_EN); }
     private static boolean isUntitled(String heading) { return heading.equals(UNTITLED_ES) || heading.equals(UNTITLED_EN); }
+    /** A menu shows no heading of its own: it is named after the control that opened it. */
+    static String titleOr(String title, String opener) {
+        if (title != null && !title.isEmpty() && !isUntitled(title)) return title;
+        String o = opener == null ? "" : opener.trim();
+        return o.isEmpty() ? untitled() : o.length() > 40 ? o.substring(0, 40).trim() : o;
+    }
 
     public static final int MAX_NO_PROGRESS = 18, MAX_RESTARTS = 5;
 
@@ -77,6 +83,8 @@ public final class ExplorationModel {
     public boolean forceRestart;
     private Pending last, lastClick;
     private final Deque<String> recent = new ArrayDeque<>();
+    /** The app has just been restarted: doing it again would change nothing. */
+    private boolean freshStart;
     /** Actions not found on screen during the current decision; skipped for good only after repeated absence. */
     private final Set<Act> excluded = new HashSet<>();
 
@@ -93,6 +101,8 @@ public final class ExplorationModel {
             boolean twin = d <= PerceptualHash.TWIN && s.sig.windows == sig.windows && s.sig.selected.equals(sig.selected);
             // Same heading, same window layout and a nearly identical picture: a filter or content variation, not a new screen.
             if (!twin && d <= PerceptualHash.LOOSE && s.sig.windows == sig.windows && heading != null && !heading.isEmpty() && !isUntitled(heading) && heading.equals(s.heading)) twin = true;
+            // A small menu over a dimmed page looks like the page, but none of its controls are the same.
+            if (twin && !s.sig.interactive.isEmpty() && !sig.interactive.isEmpty() && Collections.disjoint(s.sig.interactive, sig.interactive)) twin = false;
             boolean same = s.sig.sameScreen(sig);
             if ((twin || same) && d < bestDistance) { best = s; bestDistance = d; how = twin ? "visual" : "estructura"; }
         }
@@ -102,7 +112,7 @@ public final class ExplorationModel {
         if (best == null) {
             Screen s = new Screen();
             s.id = String.format(Locale.ROOT, "s%03d", screens.size() + 1);
-            s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = title == null || title.isEmpty() ? untitled() : title;
+            s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = titleOr(title, p != null && p.type.equals("click") ? p.label : "");
             if (from != null && p != null && p.type.equals("click")) {
                 Act a = from.act(p.actKey);
                 boolean tab = a != null && Candidate.TAB.equals(a.kind) && sig.windows == from.sig.windows;
@@ -126,7 +136,9 @@ public final class ExplorationModel {
         Screen s = seen.screen;
         if (p != null) resolve(p, from, s, seen.isNew);
         if (!seen.isNew && p != null && p.explore) noProgress++;
-        if (p != null && p.type.equals("restart")) landing = s.id;
+        s.unreachable = false;
+        freshStart = p != null && p.type.equals("restart");
+        if (freshStart) landing = s.id;
         if (landing.isEmpty()) landing = s.id;
         if (!s.id.equals(current)) visitedPath.add(s.id);
         current = s.id;
@@ -221,7 +233,7 @@ public final class ExplorationModel {
         if (forceRestart) { forceRestart = false; if (restarts < MAX_RESTARTS) return restart(Txt.t("salir de un bucle","get out of a loop")); }
         excluded.clear();
         resolveKnownTabs();
-        for (int attempt = 0; attempt < 12; attempt++) {
+        for (int attempt = 0; attempt < 64; attempt++) {
             Screen cur = screens.get(current);
             if (cur == null) return stop(Txt.t("sin pantalla actual","no current screen"));
             Map<String, Integer> dist = new HashMap<>(); Map<String, Hop> first = new HashMap<>();
@@ -237,18 +249,19 @@ public final class ExplorationModel {
                 }
             }
             double bestScore = Double.MAX_VALUE; Screen bestScreen = null; Act bestAct = null;
-            List<Screen> unreachable = new ArrayList<>();
+            List<Screen> unreachable = new ArrayList<>(); boolean abandoned = false;
             for (Screen x : screens.values()) {
                 Act a = bestPending(x);
-                if (a == null || x.unreachable) continue;
+                if (a == null) continue;
+                if (x.unreachable) { abandoned = true; continue; }
                 Integer d = dist.get(x.id);
                 if (d == null) { unreachable.add(x); continue; }
                 double score = a.rank + 12.0 * x.depth + 4.0 * d;
                 if (score < bestScore) { bestScore = score; bestScreen = x; bestAct = a; }
             }
             if (bestScreen == null) {
-                if (unreachable.isEmpty()) return stop(excluded.isEmpty() ? COMPLETE : Txt.t("quedan acciones pendientes que no están visibles ahora","there are pending actions that are not visible now"));
-                if (restarts < MAX_RESTARTS && !(cur.id.equals(landing) && restarts > 0)) return restart(Txt.t("llegar a pantallas pendientes","reach pending screens"));
+                if (unreachable.isEmpty()) return stop(abandoned ? noRoute() : excluded.isEmpty() ? COMPLETE : Txt.t("quedan acciones pendientes que no están visibles ahora","there are pending actions that are not visible now"));
+                if (restarts < MAX_RESTARTS && !freshStart) return restart(Txt.t("llegar a pantallas pendientes","reach pending screens"));
                 for (Screen x : unreachable) { x.unreachable = true; events.add(new Event("error", Txt.t("Pantalla inalcanzable desde la app: ", "Screen that cannot be reached from the app: ") + x.id + " «" + x.title + "»", x.id, actionsDone)); }
                 continue;
             }
@@ -263,14 +276,17 @@ public final class ExplorationModel {
             d: {
                 if (hop.type.equals("back")) { Decision d = Decision.of(Decision.Type.BACK, Txt.t("ir a ", "go to ") + bestScreen.id); d.target = bestScreen.id; return d; }
                 Candidate c = find(cands, hop.act.key);
-                if (c == null) { hop.act.broken++; warn(Txt.t("Ruta rota: «", "Broken route: «") + hop.act.label + Txt.t("» no está en ", "» is not on ") + cur.id, cur.id); break d; }
+                // Left out of this decision only: a restart may bring it back. Missing in two decisions, it is retired.
+                if (c == null) { excluded.add(hop.act); hop.act.broken++; warn(Txt.t("Ruta rota: «", "Broken route: «") + hop.act.label + Txt.t("» no está en ", "» is not on ") + cur.id, cur.id); break d; }
                 Decision d = Decision.of(Decision.Type.CLICK, Txt.t("ir a ", "go to ") + bestScreen.id);
                 d.act = hop.act; d.cand = c; d.exploring = false; d.target = bestScreen.id;
                 return d;
             }
         }
-        return stop(Txt.t("sin ruta fiable hacia las pantallas pendientes","no reliable route to the pending screens"));
+        return stop(noRoute());
     }
+
+    private static String noRoute() { return Txt.t("sin ruta fiable hacia las pantallas pendientes","no reliable route to the pending screens"); }
 
     private Decision stop(String why) { stopReason = why; return Decision.stop(why); }
     private Decision restart(String why) { restarts++; return Decision.of(Decision.Type.RESTART, why); }
@@ -283,7 +299,7 @@ public final class ExplorationModel {
     private List<Hop> neighbors(Screen x) {
         List<Hop> out = new ArrayList<>();
         for (Act a : x.acts) {
-            if (a.broken >= 2) continue;
+            if (a.broken >= 2 || excluded.contains(a)) continue;
             String d = !a.dest.isEmpty() ? a.dest : (Candidate.TAB.equals(a.kind) ? tabDest.get(a.key) : null);
             if (d == null || d.equals(x.id)) continue;
             Screen y = screens.get(d);

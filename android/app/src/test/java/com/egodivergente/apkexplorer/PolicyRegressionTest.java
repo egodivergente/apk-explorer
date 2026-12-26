@@ -15,7 +15,8 @@ public class PolicyRegressionTest {
             "Aumentar Presets por modelo", "Reducir presets por modelo", "Restaurar Presets por modelo a sin límite", "Nueva con este contexto",
             "Ámbito Ámbito: Global", "Abrir Flow", "Conectar Google Drive",
             "Favorite", "Ver proyectos en lista", "Ver proyectos en cuadrícula", "Upscale local 2x", "Orden: Más recientes", "Cuadrícula: 5 columnas",
-            "Papelera", "Capturar", "Capture", "Modo: Medio", "Calidad de exportación: Alta"
+            "Papelera", "Capturar", "Capture", "Modo: Medio", "Calidad de exportación: Alta",
+            "Activar tirador", "Desactivar", "Encender", "Turn on handle", "Turn off", "Enable backup", "Disable"
         };
         for (String l : blocked) assertFalse("must be blocked: " + l, ActionPolicy.allowed(l));
     }
@@ -25,7 +26,8 @@ public class PolicyRegressionTest {
             "Conversaciones", "Ver encargos", "Ajustes", "Mostrar pestañas", "Ver cerradas · 5", "Saldo y gasto", "Historial de trabajos",
             "Todos", "Imagen", "Vídeo", "Audio", "Recientes", "Todo", "Generado por la app", "Importado por ti", "Editado en la app",
             "Ver toda la biblioteca", "Volver a la Biblioteca", "Cerrar Muro de resultados", "Cerrar escenario", "Listo", "Cancelar", "Reproducir vídeo", "Bajar al final",
-            "General 1 captura Actualizado: 1:26 p. m. Exportado: 1:14 p. m.", "General 1 capture Updated: 1:26 PM", "Informe Última modificación: ayer"
+            "General 1 captura Actualizado: 1:26 p. m. Exportado: 1:14 p. m.", "General 1 capture Updated: 1:26 PM", "Informe Última modificación: ayer",
+            "Activo App de plantas 3 capturas", "Active Plant app 3 captures", "Actividad"
         };
         for (String l : allowed) assertTrue("must stay allowed: " + l, ActionPolicy.allowed(l));
     }

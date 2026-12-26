@@ -19,6 +19,8 @@ final class SimApp {
     final List<String> clicked = new ArrayList<>();
     String root = "home";
     int restarts;
+    /** Screens drawn over another one that they barely change, like a small menu: id of the screen behind. */
+    final Map<String, String> over = new HashMap<>();
     /** Another app is on top, opened by a control whose target is "external". */
     boolean outside;
 
@@ -53,7 +55,7 @@ final class SimApp {
         add(new Scr("account", "Cuenta", "Datos de la cuenta", "Correo electrónico", "Fecha de alta", "Método de acceso", "Seguridad de la cuenta"));
     }
 
-    private Scr add(Scr s) { screens.put(s.id, s); return s; }
+    Scr add(Scr s) { screens.put(s.id, s); return s; }
 
     String current() { return stack.peekFirst(); }
 
@@ -77,7 +79,7 @@ final class SimApp {
     Obs observe() {
         Scr s = screens.get(current());
         List<UiNode> nodes = new ArrayList<>();
-        UiNode titleNode = UiNode.text(s.title, 20, 40, 400, 120); nodes.add(titleNode);
+        if (!s.title.isEmpty()) nodes.add(UiNode.text(s.title, 20, 40, 400, 120));
         int y = 150; for (String b : s.body) { nodes.add(UiNode.text(b, 40, y, 680, y + 40)); y += 45; }
         for (Item i : s.items) {
             UiNode n = UiNode.clickable(i.label, i.l, i.t, i.r, i.b);
@@ -87,7 +89,7 @@ final class SimApp {
         }
         Obs o = new Obs();
         o.sig = ScreenSignature.of(nodes, 1);
-        o.hash = PerceptualHash.dhash(pixels(s.id), 64, 128);
+        o.hash = PerceptualHash.dhash(pixels(over.getOrDefault(s.id, s.id)), 64, 128);
         o.cands = Candidate.extract(nodes, 720, 1600);
         o.title = s.title;
         o.section = "";

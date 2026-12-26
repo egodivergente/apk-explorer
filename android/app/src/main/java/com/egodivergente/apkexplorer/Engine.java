@@ -742,7 +742,7 @@ public final class Engine implements Runnable {
             String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
             ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
             write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
-            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count).put("title",titleWithVariant(obs)));
+            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count).put("title",ExplorationModel.titleOr(titleWithVariant(obs),count==0?"":steps.getJSONObject(count-1).optString("label"))));
             shownCaptures=replayStates.size();shownActions=count;
             status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.actions(count);
             if(count>=steps.length()){result="replay_complete";break;}

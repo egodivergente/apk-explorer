@@ -143,6 +143,45 @@ public class ExplorationModelTest {
     @Test public void aControlThatOpensAnotherAppDoesNotEndTheRun() { leaveAndReturn(false); }
     @Test public void anotherAppThatOpensLateIsBlamedOnTheControlThatOpenedIt() { leaveAndReturn(true); }
 
+    /** NoteShot, 26-12-2026: the menu of a card looks like the page behind it, and the run ended there with everything else pending. */
+    @Test public void aMenuThatLooksLikeThePageBehindItDoesNotEndTheRun() {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        SimApp.Scr menu = app.add(new SimApp.Scr("menu", ""));
+        menu.items.add(new SimApp.Item("Renombrar", "menu", false, false, 400, 400, 700, 480));
+        menu.items.add(new SimApp.Item("Eliminar", "menu", false, false, 400, 480, 700, 560));
+        app.over.put("menu", "home"); app.screens.get("home").tab = "";
+        app.screens.get("home").items.add(0, new SimApp.Item("Más acciones", "menu", false, false, 640, 200, 710, 270));
+        assertEquals("completo", run(m, app, captures, 300, 99));
+        assertEquals(10, captures.size());
+        assertTrue("the menu is named after what opened it: " + captures, captures.contains("Más acciones"));
+        assertFalse(app.clicked.contains("Eliminar"));
+        assertEquals(0, m.pendingCount());
+        for (ExplorationModel.Act a : m.screens.get("s001").acts) assertFalse("controls of the menu belong to the menu", a.label.equals("Renombrar"));
+    }
+
+    /** A route that is missing once is tried again after a restart instead of giving up the screens behind it. */
+    @Test public void aRouteMissingForAMomentIsRecovered() {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        assertEquals("limite", run(m, app, captures, 300, 5));
+        m.current = "s001";
+        ExplorationModel.Decision d = m.next(new ArrayList<>());
+        assertEquals(ExplorationModel.Decision.Type.RESTART, d.type);
+        for (ExplorationModel.Screen s : m.screens.values()) for (ExplorationModel.Act a : s.acts) assertTrue(a.label + " was retired in one go", a.broken < 2);
+        m.performed(d); app.restart();
+        assertEquals("completo", run(m, app, captures, 300, 99));
+        assertEquals(9, captures.size());
+    }
+
+    @Test public void screensLeftBehindAreNotCalledComplete() {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        assertEquals("limite", run(m, app, captures, 300, 3));
+        SimApp.Scr start = app.add(new SimApp.Scr("start", "Bienvenida", "Ya no se puede volver", "La sesión se cerró", "Inténtalo más tarde"));
+        app.root = start.id; app.restart();
+        String reason = run(m, app, captures, 300, 99);
+        assertEquals("sin ruta fiable hacia las pantallas pendientes", reason);
+        assertTrue("restarts: " + m.restarts, m.restarts <= 2);
+    }
+
     @Test public void aTabWhoseDestinationIsKnownIsNotClickedFromEveryScreen() {
         ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp();
         assertEquals("completo", run(m, app, new ArrayList<>(), 300, 99));
