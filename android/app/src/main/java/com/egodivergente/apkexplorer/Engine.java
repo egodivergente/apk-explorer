@@ -735,18 +735,18 @@ public final class Engine implements Runnable {
     private String runReplay()throws Exception{
         String result="finished_partial";
         JSONArray steps=replay.getJSONArray("steps");
+        TreeSet<Integer> keep=ActionPolicy.captureSteps(replay);
+        int last=keep.last();
         long deadline=System.currentTimeMillis()+SESSION_MS;
         Obs obs=settleApp(1200);
         int count=0;
         while(!stop&&count<=ActionPolicy.MAX_ROUTE_STEPS&&System.currentTimeMillis()<deadline){
             if(!obs.owned){result="external_boundary";resultReason=obs.foreignPkg.isEmpty()||obs.foreignPkg.equals(NO_WINDOWS)?Txt.t("la app no está en pantalla","the app is not on screen"):inFront(obs.foreignPkg);break;}
-            String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
-            ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
-            write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
-            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count).put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,count==0?"":steps.getJSONObject(count-1).optString("label"))));
-            shownCaptures=replayStates.size();shownActions=count;
-            status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.actions(count);
-            if(count>=steps.length()){result="replay_complete";break;}
+            if(keep.contains(count))keepReplayed(obs,steps,count);
+            shownActions=count;
+            status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.t("paso ","step ")+Math.min(count+1,last)+Txt.t(" de "," of ")+last;
+            // Whatever the reference did after its last screen added nothing to compare.
+            if(count>=last){result="replay_complete";break;}
             JSONObject step=steps.getJSONObject(count);
             guard();
             String kind=step.getString("kind");
@@ -768,7 +768,11 @@ public final class Engine implements Runnable {
                 // Same control with another count or date: only when nothing matches exactly, and only if it is the only one.
                 String stable=ActionPolicy.stable(step.getString("label"));
                 if(found==0&&!stable.isEmpty())for(int i=0;i<obs.top.size();i++)if(ActionPolicy.stable(obs.top.get(i).label).equals(stable)&&sameKind(obs.top.get(i),step)&&Candidate.allowedAt(obs.cands,i)!=null){found++;index=i;}
-                if(found!=1)throw new IOException(brokenAt(count)+(found==0?Txt.t("el control ya no está","the control is no longer there"):Txt.t("hay varios controles iguales","there are several identical controls")));
+                if(found!=1){
+                    // The screen where the run no longer fits is the first thing one wants to see.
+                    if(!keep.contains(count))keepReplayed(obs,steps,count);
+                    throw new IOException(brokenAt(count)+(found==0?Txt.t("el control ya no está","the control is no longer there"):Txt.t("hay varios controles iguales","there are several identical controls")));
+                }
                 String changed=revalidate(obs,index);
                 if(stop)break;
                 if(changed!=null)throw new IOException(brokenAt(count)+(changed.startsWith(ON_TOP)?inFront(changed.substring(ON_TOP.length())):changed));
@@ -782,6 +786,15 @@ public final class Engine implements Runnable {
         if(stop)result="stopped";
         if(obs!=null&&obs.bitmap!=null&&!obs.bitmap.isRecycled())obs.bitmap.recycle();
         return result;
+    }
+
+    private void keepReplayed(Obs obs,JSONArray steps,int step)throws Exception{
+        String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
+        ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
+        write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
+        replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",step)
+            .put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,step==0?"":steps.getJSONObject(step-1).optString("label"))));
+        shownCaptures=replayStates.size();
     }
 
     // ---------- manual observation of the physical display ----------

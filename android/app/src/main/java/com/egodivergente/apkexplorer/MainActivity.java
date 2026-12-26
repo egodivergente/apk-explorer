@@ -207,7 +207,9 @@ public final class MainActivity extends Activity {
         try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(ref)){
             java.util.zip.ZipEntry entry=zip.getEntry("route.json");if(entry==null)throw new IOException(getString(R.string.reference_no_route));
             String plan;try(InputStream in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(1000001);if(bytes.length>1000000)throw new IOException(getString(R.string.reference_no_route));plan=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
-            JSONObject route=ArchiveValidator.validateRoute(plan);if(!route.optBoolean("ok"))throw new IOException(route.getJSONArray("errors").optString(0,getString(R.string.reference_no_route)));return plan;
+            JSONObject route=ArchiveValidator.validateRoute(plan);if(!route.optBoolean("ok"))throw new IOException(route.getJSONArray("errors").optString(0,getString(R.string.reference_no_route)));
+            entry=zip.getEntry("agent.json");if(entry==null)return plan;
+            try(InputStream in=zip.getInputStream(entry)){return ActionPolicy.withCaptureSteps(new JSONObject(plan),new JSONObject(new String(in.readNBytes(1000001),java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("states")).toString();}
         }
     }
 
@@ -232,13 +234,15 @@ public final class MainActivity extends Activity {
         if(!id.equals(finishedId)){
             if(id.equals(CaptureControlsService.savedSession)){
                 finishedId=id;s.message=CaptureControlsService.lastError.isEmpty()?next:CaptureControlsService.lastError;
-                if(CaptureControlsService.savedArchive!=null){s.archive=CaptureControlsService.savedArchive;s.page="results";}
+                if(CaptureControlsService.savedArchive!=null){s.archive=CaptureControlsService.savedArchive;s.page=pageAfter(data);}
                 refreshResume();home();return;
             }
             if(!CaptureControlsService.alive&&!collecting)retrieveLatest();
         }
         if(was||changed){s.message=next;home();}
     }
+    /** A repeated run is made to be compared; any other session is made to be looked at. */
+    private String pageAfter(JSONObject data){return data.optString("mode").equals("replay")&&s.reference!=null?"compare":"results";}
     private void refreshResume(){final IExplorer e=service;if(e!=null)io.execute(()->{try{String value=e.resumable();handler.post(()->{if(value.equals(s.resumeInfo))return;s.resumeInfo=value;if(!s.active)home();});}catch(Exception ignored){}});}
     private void retrieveLatest(){
         final IExplorer e=service;if(e==null){showMessage(getString(R.string.retrieve_needs_engine));return;}
@@ -254,7 +258,7 @@ public final class MainActivity extends Activity {
                 try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipe)){found=store.importArchive(in);}
             }
             CaptureControlsService.savedSession=id;CaptureControlsService.savedArchive=found;
-            handler.post(()->{finishedId=id;s.archive=found;s.page="results";home();});
+            handler.post(()->{finishedId=id;s.archive=found;s.page=pageAfter(data);home();});
         }catch(Exception ex){handler.post(()->finishedId=currentSession);showMessage(ex.getMessage());}finally{collecting=false;}});
     }
 

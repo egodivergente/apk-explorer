@@ -96,8 +96,42 @@ public final class ActionPolicy {
                 if (!kind.equals("back") && !kind.equals("click") && !kind.equals("restart") && !kind.equals("scroll")) throw new IllegalArgumentException(Txt.t("Acción desconocida en paso ","Unknown action at step ") + i);
                 if (kind.equals("click")) { step.getString("label"); step.getString("resource_id"); step.getString("class"); }
             }
+            captureSteps(o);
             return o;
         } catch (org.json.JSONException e) { throw new IllegalArgumentException(Txt.t("Recorrido incompatible","Incompatible run")); }
+    }
+
+    /**
+     * How many actions had been done at each screen the reference kept, so that repeating it keeps the same ones.
+     * A run without that list (saved by an older version) keeps a screen after every action.
+     */
+    public static java.util.TreeSet<Integer> captureSteps(org.json.JSONObject plan) {
+        int last = plan.optJSONArray("steps") == null ? 0 : plan.optJSONArray("steps").length();
+        java.util.TreeSet<Integer> out = new java.util.TreeSet<>();
+        Object listed = plan.opt("capture_steps");
+        if (listed == null) { for (int i = 0; i <= last; i++) out.add(i); return out; }
+        String bad = Txt.t("Recorrido incompatible","Incompatible run");
+        if (!(listed instanceof org.json.JSONArray) || ((org.json.JSONArray) listed).length() == 0) throw new IllegalArgumentException(bad);
+        org.json.JSONArray list = (org.json.JSONArray) listed;
+        for (int i = 0; i < list.length(); i++) {
+            Object step = list.opt(i);
+            if (!(step instanceof Integer) || (Integer) step < 0 || (Integer) step > last) throw new IllegalArgumentException(bad);
+            out.add((Integer) step);
+        }
+        return out;
+    }
+
+    /** Adds to a saved route the steps at which its session kept a screen; leaves it as it is when the session does not say. */
+    public static org.json.JSONObject withCaptureSteps(org.json.JSONObject plan, org.json.JSONArray states) throws org.json.JSONException {
+        int last = plan.getJSONArray("steps").length();
+        java.util.TreeSet<Integer> kept = new java.util.TreeSet<>();
+        for (int i = 0; states != null && i < states.length(); i++) {
+            org.json.JSONObject state = states.optJSONObject(i);
+            Object step = state == null ? null : state.opt("route_step");
+            if (step instanceof Integer && (Integer) step >= 0 && (Integer) step <= last) kept.add((Integer) step);
+        }
+        if (!kept.isEmpty()) plan.put("capture_steps", new org.json.JSONArray(kept));
+        return plan;
     }
 
     // ---------- privacy ----------
