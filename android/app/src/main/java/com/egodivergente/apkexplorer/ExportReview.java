@@ -35,7 +35,7 @@ final class ExportReview {
     private ExportReview(){}
 
     static final class Item {
-        final String image, xml; final int routeStep; final List<String> risks=new ArrayList<>();
+        final String image, xml; final int routeStep; String title=""; final List<String> risks=new ArrayList<>();
         Item(String image,String xml,int routeStep){this.image=image;this.xml=xml;this.routeStep=routeStep;}
     }
 
@@ -96,6 +96,8 @@ final class ExportReview {
             Object step=state.opt("route_step");
             int routeStep=step instanceof Integer&&(Integer)step>=0&&(Integer)step<=stepLimit?(Integer)step:-1;
             Item item=new Item(image,xml,routeStep);
+            String title=state.optString("title","").trim();
+            item.title=title.length()>80?title.substring(0,80)+"…":title;
             if(!xml.isEmpty())try(InputStream in=zip.getInputStream(zip.getEntry(xml))){item.risks.addAll(risks(new String(in.readNBytes((int)MAX_SCAN_BYTES),StandardCharsets.UTF_8)));}
             s.items.add(item);
         }
@@ -325,7 +327,7 @@ final class ExportReview {
 
     // ---------- interface ----------
 
-    private static final int BG=GalleryView.BG, SURFACE=GalleryView.SURFACE, RAISED=GalleryView.RAISED, MUTED=GalleryView.MUTED, ACCENT=GalleryView.ACCENT, WARN=GalleryView.ERROR;
+    private static final int BG=GalleryView.BG, SURFACE=GalleryView.SURFACE, MUTED=GalleryView.MUTED, ACCENT=GalleryView.ACCENT, WARN=GalleryView.ERROR;
 
     /** Call on the UI thread. {@code cb} runs on the UI thread with a new, verified ZIP in the cache dir that the caller owns. */
     static void show(Activity a,File source,Callback cb){new Screen(a,source,cb).open();}
@@ -348,7 +350,7 @@ final class ExportReview {
         TextView text(ViewGroup p,String value,int size,int color){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(0,1.12f);t.setPadding(0,dp(4),0,dp(4));p.addView(t);return t;}
         LinearLayout top(LinearLayout frame,String label,int color,int size,Dialog owner){
             LinearLayout top=new LinearLayout(a);top.setGravity(Gravity.CENTER_VERTICAL);frame.addView(top);
-            TextView brand=new TextView(a);brand.setText(label);brand.setTextSize(size);brand.setTextColor(color);brand.setGravity(Gravity.CENTER_VERTICAL);top.addView(brand,new LinearLayout.LayoutParams(0,dp(48),1));
+            TextView brand=new TextView(a);brand.setText(label);brand.setTextSize(size);brand.setTextColor(color);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setMaxLines(1);brand.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(brand,new LinearLayout.LayoutParams(0,dp(48),1));
             if(color==ACCENT)brand.setLetterSpacing(.12f);
             ImageButton close=new ImageButton(a);close.setImageResource(R.drawable.ic_close);close.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33d9b98a),null,shape(Color.WHITE,24)));close.setContentDescription(str(R.string.close));LinearLayout.LayoutParams corner=new LinearLayout.LayoutParams(dp(48),dp(48));corner.setMarginEnd(-dp(12));top.addView(close,corner);close.setOnClickListener(v->{GalleryView.press(v);owner.dismiss();});
             return top;
@@ -373,7 +375,7 @@ final class ExportReview {
             frame.addView(list,new LinearLayout.LayoutParams(-1,0,1));
 
             tech=new Switch(a);tech.setText(str(R.string.include_trees));tech.setTextColor(Color.WHITE);tech.setTextSize(15);tech.setMinHeight(dp(56));
-            tech.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));tech.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0x66d9b98a,RAISED}));
+            tech.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));tech.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0x66d9b98a,0xff59616f}));
             tech.setEnabled(false);frame.addView(tech,new LinearLayout.LayoutParams(-1,-2));
             tech.setOnCheckedChangeListener((v,on)->{GalleryView.tick(v);technical=on;refresh();});
             note=text(frame,"",13,MUTED);note.setVisibility(View.GONE);
@@ -431,7 +433,7 @@ final class ExportReview {
                 row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(12),dp(12),dp(12));row.setBackground(GalleryView.touchable(a,SURFACE,20));
                 ImageView thumb=new ImageView(a);thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);thumb.setBackground(shape(BG,12));thumb.setClipToOutline(true);row.addView(thumb,new LinearLayout.LayoutParams(dp(64),dp(120)));
                 LinearLayout texts=new LinearLayout(a);texts.setOrientation(LinearLayout.VERTICAL);texts.setPadding(dp(16),0,dp(8),0);row.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
-                TextView title=text(texts,"",17,Color.WHITE);TextView hint=text(texts,"",13,WARN);
+                TextView title=text(texts,"",17,Color.WHITE);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);TextView hint=text(texts,"",13,WARN);
                 TextView open=text(texts,str(R.string.see_image),13,ACCENT);open.setMinHeight(dp(48));open.setGravity(Gravity.CENTER_VERTICAL);
                 CheckBox box=new CheckBox(a);box.setButtonTintList(ColorStateList.valueOf(ACCENT));box.setClickable(false);box.setFocusable(false);box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(box,new LinearLayout.LayoutParams(dp(48),dp(48)));
                 row.setTag(new View[]{thumb,title,hint,open,box});
@@ -439,7 +441,7 @@ final class ExportReview {
             View[] v=(View[])row.getTag();
             ImageView thumb=(ImageView)v[0];CheckBox box=(CheckBox)v[4];
             Item item=data.items.get(i);
-            String name=str(R.string.capture_number,i+1);
+            String name=name(i);
             ((TextView)v[1]).setText(name);
             TextView hint=(TextView)v[2];hint.setText(item.risks.isEmpty()?"":str(R.string.check_risks,String.join(", ",item.risks)));hint.setVisibility(item.risks.isEmpty()?View.GONE:View.VISIBLE);
             box.setChecked(selected[i]);
@@ -452,6 +454,9 @@ final class ExportReview {
             row.setOnClickListener(x->{if(busy)return;GalleryView.tick(x);selected[i]=!selected[i];refresh();});
             return row;
         }
+
+        /** Same name as in the gallery. It is only shown here: titles never go into the export. */
+        String name(int i){String t=data.items.get(i).title;return t.isEmpty()?str(R.string.capture_number,i+1):(i+1)+". "+t;}
 
         void thumb(int i){
             if(closed||!loading.add(i))return;
@@ -480,8 +485,8 @@ final class ExportReview {
         void viewer(int i){
             Dialog view=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
             LinearLayout frame=new LinearLayout(a);frame.setOrientation(LinearLayout.VERTICAL);frame.setBackgroundColor(Color.BLACK);frame.setPadding(dp(16),dp(8),dp(16),dp(16));insets(frame,16);
-            top(frame,str(R.string.capture_number,i+1),Color.WHITE,17,view);
-            GalleryView.ZoomImageView image=new GalleryView.ZoomImageView(a);image.setContentDescription(str(R.string.capture_number,i+1));frame.addView(image,new LinearLayout.LayoutParams(-1,0,1));
+            top(frame,name(i),Color.WHITE,17,view);
+            GalleryView.ZoomImageView image=new GalleryView.ZoomImageView(a);image.setContentDescription(name(i));frame.addView(image,new LinearLayout.LayoutParams(-1,0,1));
             TextView status=text(frame,str(R.string.checking),13,MUTED);status.setGravity(Gravity.CENTER);
             CheckBox keep=new CheckBox(a);keep.setText(str(R.string.include_capture));keep.setTextColor(Color.WHITE);keep.setTextSize(15);keep.setButtonTintList(ColorStateList.valueOf(ACCENT));keep.setMinHeight(dp(56));keep.setChecked(selected[i]);keep.setEnabled(!busy);frame.addView(keep);
             keep.setOnCheckedChangeListener((v,on)->{if(busy)return;GalleryView.tick(v);selected[i]=on;refresh();});

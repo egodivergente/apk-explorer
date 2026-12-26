@@ -262,8 +262,10 @@ public final class Engine implements Runnable {
         List<AccessibilityWindowInfo> physical=ui.getWindowsOnAllDisplays().get(0);
         if(physical==null) throw new IOException(Txt.t("No se pudo comprobar la pantalla principal","The main display could not be checked"));
         for(AccessibilityWindowInfo w:physical){
+            // A floating bubble or edge handle of the audited app is not the app being used.
+            if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
             AccessibilityNodeInfo root=w.getRoot();
-            if(root!=null && pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName())) throw new IOException(Txt.t("La app objetivo está en tu pantalla principal. Usa otra app.","The app you are inspecting is open on your main screen. Switch to another app."));
+            if(root!=null && pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName())) throw new IOException(appName(pkg)+Txt.t(" está abierta en tu pantalla principal. Cambia a otra app y vuelve a probar."," is open on your main screen. Switch to another app and try again."));
         }
     }
     /** A hung shell command must not abort the audit: report it and let the caller recover. */

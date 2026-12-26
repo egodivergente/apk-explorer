@@ -85,17 +85,17 @@
     <string name="session_unreadable">This session could not be read.</string>
     <string name="see_captures">See captures</string>
     <string name="review_export">Review and export</string>
-    <string name="use_as_reference">Use as the before</string>
+    <string name="use_as_reference">Use as reference</string>
     <string name="saved_sessions">Saved sessions</string>
     <string name="preview_of">Preview %1$d</string>
-    <string name="reference">the before</string>
+    <string name="reference">reference</string>
     <string name="mode_observe">manual capture</string>
     <string name="mode_replay">repeated run</string>
     <string name="mode_explore">automatic run</string>
     <string name="delete_session_of">Delete the %1$s session</string>
     <string name="delete_session_title">Delete this session?</string>
     <string name="delete_session_body">%1$s of %2$s. This cannot be undone.</string>
-    <string name="delete_reference_body">%1$s of %2$s. It is the before you compare with, so you will need to choose another one. This cannot be undone.</string>
+    <string name="delete_reference_body">%1$s of %2$s. It is your reference for comparing, so you will need to choose another one. This cannot be undone.</string>
     <string name="session_deleted">Session deleted.</string>
     <string name="no_sessions">There are no saved sessions yet.</string>
     <string name="session_running">The session is still running.</string>
@@ -112,25 +112,25 @@
     <string name="next">Next</string>
 
     <!-- Compare -->
-    <string name="compare_empty_title">Choose the before</string>
-    <string name="compare_empty_body">Mark a session in Results as the before. After you update the app, repeat the run and see what changed.</string>
+    <string name="compare_empty_title">Choose a reference</string>
+    <string name="compare_empty_body">In Results, mark a session as the reference. After you update the app, repeat the run and see what changed.</string>
     <string name="go_results">Go to Results</string>
     <string name="before_section">BEFORE</string>
     <string name="after_section">AFTER</string>
     <string name="before">Before</string>
     <string name="after">After</string>
     <string name="see_before_after">See before and after</string>
-    <string name="compare_needs_after">Repeat the run or choose another session for the after.</string>
-    <string name="choose_after">Choose the after</string>
+    <string name="compare_needs_after">Repeat the run or choose another session to compare.</string>
+    <string name="choose_after">Choose another session</string>
     <string name="repeat_run">Repeat the run</string>
-    <string name="review_export_reference">Export the before</string>
-    <string name="change_reference_title">Change the before?</string>
+    <string name="review_export_reference">Export the reference</string>
+    <string name="change_reference_title">Change the reference?</string>
     <string name="change_reference_body">This session will replace the current one in comparisons. No session is deleted.</string>
-    <string name="no_reference">Choose the before first.</string>
-    <string name="reference_invalid">The before could not be read. Choose another session.</string>
-    <string name="reference_manual">The before was captured by hand, so there is no run to repeat. Capture it by hand again and compare.</string>
-    <string name="reference_no_route">The before has no complete run to repeat.</string>
-    <string name="reference_visual_only">Saved as the before. It can be compared, but not repeated.</string>
+    <string name="no_reference">Choose a reference first.</string>
+    <string name="reference_invalid">The reference could not be read. Choose another session.</string>
+    <string name="reference_manual">The reference was captured by hand, so there is no run to repeat. Capture it by hand again and compare.</string>
+    <string name="reference_no_route">The reference has no complete run to repeat.</string>
+    <string name="reference_visual_only">Saved as the reference. It can be compared, but not repeated.</string>
     <string name="compare_unpaired">WITHOUT A MATCH</string>
     <string name="compare_step">Step %1$d</string>
     <string name="compare_summary" translatable="false">%1$s · %2$s → %3$s</string>
