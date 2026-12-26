@@ -15,12 +15,13 @@
 
 Nació para revisar el diseño de mis propias apps: ver todas sus pantallas de un vistazo, compararlas antes y después de un cambio y detectar lo que falla. Sirve igual para hacer pruebas, documentar una app o preparar las capturas de una ficha de tienda.
 
-Hay dos formas de usarlo:
+Hay tres formas de usarlo:
 
 | | Qué hace | Desde dónde |
 |---|---|---|
 | **[App Android](android/README.md)** | Captura mientras navegas tú, o recorre la app sola en una pantalla virtual. Guarda cada sesión, compara el antes y el después y exporta un ZIP que revisas antes. | El móvil, con [Shizuku](https://shizuku.rikka.app/). |
-| **[Herramienta de PC](pc/README.md)** | Explora una APK por ADB, genera una galería HTML y un mapa de navegación, y puede dibujar pantallas Compose y XML desde el código. Pensada también para agentes de IA. | Windows o Linux, con Python y ADB. |
+| **[Herramienta de PC](pc/README.md)** | Explora una APK por ADB, genera una galería HTML y un mapa de navegación, y puede dibujar pantallas Compose y XML desde el código. | Windows o Linux, con Python y ADB. |
+| **[Agentes de IA (MCP)](MCP.md)** | Claude Code, Codex, Cursor u otro agente recorre tus apps con el motor de la app, mira cada captura con sus botones y medidas, y hace una auditoría visual. Por defecto, solo de las apps que estás desarrollando. | ADB desde el ordenador, o Termux en el móvil. |
 
 ## Descargar
 

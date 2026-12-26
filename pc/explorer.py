@@ -625,7 +625,7 @@ def agent_bundle(folder):
         for action in state.get("available_actions", []):
             if (state["id"], action["kind"], tuple(action["bounds"])) not in traversed:
                 pending.append({"screen": state["number"], **action})
-    manifest = {"schema_version": 1, "status": report["status"], "package": report["package"],
+    manifest = {"schema_version": 1, "engine": "legacy", "status": report["status"], "package": report["package"],
                 "output": str(folder), "gallery": str(folder / "index.html"),
                 "report": str(folder / "report.json"), "manifest": str(folder / "agent.json"),
                 "overviews": [], "screens": screens, "pending_actions": pending,
@@ -1034,6 +1034,8 @@ def main(argv=None):
     parser.add_argument("--virtual-size", default="720x1600/320", help="Resolución/densidad virtual (ancho x alto / dpi)")
     parser.add_argument("--inspect", nargs="?", const="", help="Inspección visual para agentes: APK o package; detecta conexión")
     parser.add_argument("--json", action="store_true", help="Devuelve el manifiesto JSON por stdout, progreso por stderr")
+    parser.add_argument("--legacy-engine", action="store_true",
+                        help="Con --inspect, usa el explorador antiguo del PC (toques en la pantalla física) aunque el móvil tenga APK Explorer 1.1.0")
     parser.add_argument("--bundle", type=Path, help="Prepara capturas de una sesión existente para un agente, sin usar ADB")
     parser.add_argument("--project", help="Prepara una APK, carpeta o repositorio GitHub sin depender de una app concreta")
     parser.add_argument("--project-run", action="store_true", help="Ejecuta los perfiles preparados o explora la APK indicada")
@@ -1167,6 +1169,25 @@ def main(argv=None):
     else:
         device = Android(args.serial or "", args.ssh)
     device.validate()
+    log = lambda message: print(message, file=sys.stderr if args.json else sys.stdout)
+    if quick and not (args.capture_only or args.virtual or args.legacy_engine):
+        import native_engine
+        app = native_engine.detect(device)
+        if app:
+            if apk:
+                device.install(apk)
+            manifest = native_engine.explore(device, app, args.package, args.max_states, output, log=log)
+            if apk:
+                manifest["apk"] = {"name": apk.name, "sha256": hashlib.sha256(apk.read_bytes()).hexdigest()}
+                Path(manifest["manifest"]).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(json.dumps(manifest, ensure_ascii=True) if args.json else "Manifiesto para agente: " + manifest["manifest"])
+            if manifest["status"] == "error":
+                raise SystemExit(1)
+            if not manifest["screens"]:
+                raise SystemExit(2)
+            return manifest
+        print("Explorador antiguo del PC: instala APK Explorer 1.1.0 o posterior en el móvil para usar su motor "
+              "(pantalla virtual, sin tocar la tuya).", file=sys.stderr)
     explorer = Explorer(device, args.package, output, args.max_states, args.max_actions,
                         args.minutes, args.depth, args.delay,
                         log=lambda message: print(message, file=sys.stderr if args.json else sys.stdout),

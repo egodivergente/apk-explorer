@@ -6,8 +6,9 @@
 -keep class com.egodivergente.apkexplorer.IExplorer { *; }
 -keep class com.egodivergente.apkexplorer.IExplorer$* { *; }
 
-# Shell entry point used for tests on a phone (see README).
+# Shell entry points: tests on a phone, and the MCP server for agents (see MCP.md).
 -keep class com.egodivergente.apkexplorer.Engine { public static void main(java.lang.String[]); }
+-keep class com.egodivergente.apkexplorer.Mcp { public static void main(java.lang.String[]); }
 
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }

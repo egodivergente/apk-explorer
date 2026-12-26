@@ -1,0 +1,106 @@
+# APK Explorer para agentes de IA (MCP)
+
+Claude Code, Codex, Cursor o cualquier cliente [MCP](https://modelcontextprotocol.io) pueden usar APK Explorer para recorrer tus apps en el móvil, mirar cada pantalla con sus botones, textos y medidas, y hacer una auditoría visual. [Read this in English](MCP.en.md).
+
+El servidor corre **en el móvil, dentro de la app instalada**, con el mismo motor, las mismas reglas de seguridad y la misma pantalla virtual que la app. No abre puertos ni usa Internet: habla solo con el proceso que lo arranca, por su entrada y su salida.
+
+## Qué necesitas
+
+- **APK Explorer 1.1.0 o posterior** instalada ([descargar](https://github.com/egodivergente/apk-explorer/releases/latest)).
+- **Desde el ordenador:** ADB con la depuración USB o inalámbrica autorizada. Para el lanzador, Python 3.8 o posterior, sin más dependencias. No hace falta Shizuku.
+- **Desde el propio móvil:** [Termux](https://termux.dev) y `rish` de [Shizuku](https://shizuku.rikka.app/), para agentes que corren en Termux.
+
+Comprueba la conexión antes de configurar el agente:
+
+```
+python pc/apk_explorer_mcp.py --check
+```
+
+Responde con el móvil, la versión, qué apps se pueden explorar y las 13 herramientas.
+
+## Configurarlo
+
+**Claude Code:**
+
+```
+claude mcp add apk-explorer -- python /ruta/apk-explorer/pc/apk_explorer_mcp.py
+```
+
+**Codex** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.apk-explorer]
+command = "python"
+args = ["/ruta/apk-explorer/pc/apk_explorer_mcp.py"]
+```
+
+**Cursor, Claude Desktop y otros** (`mcpServers` en JSON):
+
+```json
+{
+  "mcpServers": {
+    "apk-explorer": {
+      "command": "python",
+      "args": ["/ruta/apk-explorer/pc/apk_explorer_mcp.py", "--allow", "com.miempresa.app"]
+    }
+  }
+}
+```
+
+Con varios móviles conectados, añade `--serial SERIAL` (o define `ANDROID_SERIAL`). Respuestas en un idioma fijo: `--lang es` o `--lang en`.
+
+**Sin Python**, el cliente puede arrancar el servidor con ADB directamente:
+
+```json
+"command": "adb",
+"args": ["shell", "-T", "CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp --allow com.miempresa.app"]
+```
+
+**En Termux**, con `rish` ya configurado:
+
+```
+python apk_explorer_mcp.py --rish
+rish -c 'CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp'
+```
+
+## Qué apps puede explorar
+
+Por defecto, **solo las apps depurables**: las que estás desarrollando. Cualquier otra la tienes que nombrar tú al arrancar el servidor, con `--allow com.paquete.app` (se repite o se separa con comas); `--allow-any` abre todas. El agente no puede cambiarlo: si pide una app no permitida, recibe una negativa que le dice que te lo pida.
+
+Esto frena un error del agente o una instrucción inyectada en lo que lee. No protege de alguien que ya tenga una shell en tu móvil.
+
+## Herramientas
+
+| Herramienta | Para qué |
+|---|---|
+| `list_apps` | Apps que se pueden explorar (`all=true`: todas, con su permiso). |
+| `explore` | Recorrido automático en una pantalla virtual mientras sigues usando el móvil. Devuelve un `session_id` al momento. |
+| `status` | Estado de la sesión; con `wait_seconds` (hasta 55) espera a que termine. |
+| `stop` | Para la sesión y conserva lo capturado. |
+| `observe` + `capture` | Sesión manual: tú navegas en la pantalla principal y el agente captura cuando se lo pides. |
+| `list_screens` | Capturas en orden: número, título, sección y camino que llevó a cada una. |
+| `get_screen` | Una captura como imagen (JPEG o PNG, tamaño máximo opcional) y sus controles y textos con límites en px y tamaño en dp. |
+| `get_overview` | Hasta 9 capturas numeradas en una sola imagen. |
+| `replay` | Repite un recorrido terminado sobre la versión instalada ahora, para comparar antes y después. |
+| `export` | ZIP de la sesión en el móvil, con el mismo formato que la app, listo para `adb pull`. |
+| `list_sessions`, `delete_session` | Sesiones guardadas y borrado. |
+
+Flujo típico: `list_apps`, `explore`, `status` con `wait_seconds=50` hasta que termine, `get_overview` y `get_screen` en las que interesen. Para comparar tras un cambio: instala la nueva versión, `replay` con el `session_id` de referencia, exporta las dos sesiones y compáralas con [`pc/visual_audit.py`](pc/AGENT_USAGE.md).
+
+## Privacidad y límites
+
+- El recorrido usa la app instalada **con tus datos y tu sesión**. Evita comprar, enviar, borrar, interruptores y campos de texto, pero ninguna regla es perfecta: usa una cuenta de prueba si dentro hay algo importante.
+- Los campos de texto y las contraseñas se tapan de negro antes de guardar. **El resto de lo visible no se oculta, y cada imagen que pide el agente llega a su proveedor de IA.**
+- Una sesión cada vez por móvil, también frente a la app: la segunda recibe un aviso y no toca nada.
+- Las sesiones de los agentes van en `/data/local/tmp/apk-explorer-agent/`, aparte de las de la app. Se guardan las 10 últimas; `delete_session` borra una.
+- Cada recorrido se detiene a los 8 minutos o a las 160 acciones, y hasta 20 capturas por sesión. La cobertura siempre es parcial.
+
+## Sin MCP
+
+El mismo motor, de una vez y en JSON, para scripts o agentes sin MCP:
+
+```
+python pc/explorer.py --inspect com.miempresa.app --json
+```
+
+Detalles y repetición de recorridos en [pc/AGENT_USAGE.md](pc/AGENT_USAGE.md).

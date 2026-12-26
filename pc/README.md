@@ -63,7 +63,9 @@ inventario no implica que esas pantallas existan en el binario ni que se hayan v
 
 ## Línea de comandos
 
-Para agentes, usar el [modo de inspección visual](AGENT_USAGE.md):
+Para agentes con MCP, el [servidor MCP](../MCP.md) (`pc/apk_explorer_mcp.py`). Para una
+inspección de una sola vez, el [modo de inspección visual](AGENT_USAGE.md), que usa el motor
+de APK Explorer 1.1.0 si está instalada en el móvil:
 
 ```powershell
 python pc/explorer.py --inspect "C:\ruta\app.apk" --json

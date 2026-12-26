@@ -82,6 +82,8 @@ public final class Engine implements Runnable {
     private double settleTotal, settleMax; private int settleCount;
     private String component="", resultReason="";
     private final Map<String,byte[]> replayFiles=new LinkedHashMap<>();
+    /** Held from the start of run() until just before running turns false, so a new session never sees a stale holder. */
+    private EngineLock lock;
 
     private static final class Obs {
         List<UiNode> nodes=new ArrayList<>(), top=new ArrayList<>();
@@ -123,6 +125,12 @@ public final class Engine implements Runnable {
     }
 
     public String mode(){return observe?"observe":replay!=null?"replay":"explore";}
+    String id(){return sessionId;}
+    String packageName(){return pkg;}
+    int limit(){return limit;}
+    File sessionFolder(){return dir;}
+    /** Agent sessions keep a folder of their own, outside the app's, so neither side moves or deletes the other's files. Before run() only. */
+    Engine inFolder(File folder){dir=folder;return this;}
     /** Machine-readable status for the UI (see AuditReport.statusJson). */
     public JSONObject statusData(){
         boolean live=running;
@@ -592,9 +600,27 @@ public final class Engine implements Runnable {
 
     // ---------- exploration ----------
     public void run() {
+        String lockProblem="";
+        try{
+            lock=EngineLock.tryAcquire(new File(EngineLock.PATH));
+            if(lock==null){refuseBusy();return;}
+        }catch(Exception e){lockProblem=human(e);}
+        runLocked(lockProblem);
+    }
+    /** Another session (the app's or an agent's) owns the engine: nothing on disk is touched and nothing is opened. */
+    private void refuseBusy(){
+        String why=Txt.t("Ya hay otra sesión de APK Explorer en marcha en este móvil, en la app o en un agente.","Another APK Explorer session is already running on this phone, in the app or in an agent.");
+        try{report.put("package",pkg).put("mode",mode()).put("session_id",sessionId).put("schema",2).put("status","error").put("error",why).put("busy",true);}catch(JSONException ignored){}
+        resultReason=why;status=why;
+        failPendingCapture(refused(why));
+        running=false;state="error";
+    }
+    boolean refusedAsBusy(){return report.optBoolean("busy");}
+    private void runLocked(String lockProblem) {
         String result="finished_partial";
         startedAt=System.currentTimeMillis();
         try {
+            if(!lockProblem.isEmpty())report.put("lock_warning",lockProblem);
             report.put("package",pkg).put("coverage_complete",false).put("mode",mode())
                 .put("display_mode",observe?"physical_display_observation":"native_virtual_display")
                 .put("session_id",sessionId).put("schema",2).put("replay",replay!=null).put("started_at",startedAt)
@@ -629,6 +655,7 @@ public final class Engine implements Runnable {
             failPendingCapture(refused(Txt.t("la observación terminó","observing has ended")));
             shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?0:replay!=null?route.length():model.actionsDone;
             status=finalStatus(result);
+            if(lock!=null){lock.close();lock=null;}
             running=false;
             state=result.equals("error")?"error":"finished";
         }
@@ -977,6 +1004,19 @@ public final class Engine implements Runnable {
         addDir(z,dir,"");
         z.finish();z.flush();
     }
+    /**
+     * Writes the generated reports (agent.json, route.json, REPORT.md…) next to the captures, so the session can be read and
+     * exported later without this engine. Only once the session has ended: the model belongs to the engine thread until then.
+     */
+    void writeReports()throws Exception{
+        if(running)throw new IllegalStateException(Txt.t("La sesión sigue en marcha","The session is still running"));
+        if(!dir.isDirectory())return;
+        for(Map.Entry<String,byte[]> e:generated().entrySet()){
+            File f=new File(dir,e.getKey()),tmp=new File(dir,e.getKey()+".tmp");
+            try(FileOutputStream out=new FileOutputStream(tmp)){out.write(e.getValue());}
+            if(!tmp.renameTo(f))throw new IOException(Txt.t("No se pudo guardar ","Could not save ")+e.getKey());
+        }
+    }
     public byte[] zip()throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         writeZip(out);
@@ -992,7 +1032,10 @@ public final class Engine implements Runnable {
         }
     }
 
-    /** Explicit shell QA entrypoint; not an exported Android component. Same safety policy as the app. */
+    /**
+     * Explicit shell QA entrypoint; not an exported Android component. Same safety policy as the app. Agents should use
+     * {@link Mcp} instead. A new session goes to the agents' folder, never to the app's.
+     */
     public static void main(String[] args)throws Exception {
         Looper.prepareMainLooper();
         Object activityThread=Class.forName("android.app.ActivityThread").getMethod("systemMain").invoke(null);
@@ -1001,7 +1044,15 @@ public final class Engine implements Runnable {
         if(args.length>3&&args[3].equals("resume"))e=new Engine(ctx,args[0],Integer.parseInt(args[1]),true);
         else if(args.length>3)e=new Engine(ctx,args[0],Integer.parseInt(args[1]),new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[3])),StandardCharsets.UTF_8));
         else e=new Engine(ctx,args[0],Integer.parseInt(args[1]));
-        new Thread(()->{e.run();try(OutputStream out=new FileOutputStream(args[2])){e.writeZip(out);System.out.println(e.status);}catch(Exception ex){ex.printStackTrace();}System.exit(e.report.optString("status").equals("error")?1:0);}).start();
+        if(!e.resume){
+            File root=new File(AgentSessions.ROOT);
+            if(root.isDirectory()||root.mkdirs())AgentSessions.prune(root,AgentSessions.KEEP-1,null);
+            e.inFolder(new File(root,e.id()));
+        }
+        new Thread(()->{e.run();
+            // The folder stays readable by an MCP server (list_sessions, get_screen) like a session it started.
+            if(!e.resume)try{e.writeReports();}catch(Exception ex){ex.printStackTrace();}
+            try(OutputStream out=new FileOutputStream(args[2])){e.writeZip(out);System.out.println(e.status);}catch(Exception ex){ex.printStackTrace();}System.exit(e.report.optString("status").equals("error")?1:0);}).start();
         Looper.loop();
     }
 }

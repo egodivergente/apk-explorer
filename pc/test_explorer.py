@@ -129,6 +129,42 @@ class ExplorerTests(unittest.TestCase):
             self.assertEqual(report["package"], PKG)
             self.assertIn("sha256", report["apk"])
 
+    def test_inspect_uses_the_engine_of_the_installed_app(self):
+        import native_engine
+        app = {"apk": "/data/app/x/base.apk", "version_code": 11, "version_name": "1.1.0"}
+        with tempfile.TemporaryDirectory() as d:
+            device = FakeAndroid()
+            device.dump = Mock(side_effect=AssertionError("The legacy engine must not run"))
+
+            def native(dev, found, package, max_screens, output, log):
+                self.assertEqual((found, package, max_screens), (app, PKG, 12))
+                output.mkdir(parents=True)
+                (output / "manifest.json").write_text("{}", encoding="utf-8")
+                return {"engine": "native", "status": "finished_partial", "manifest": str(output / "manifest.json"),
+                        "screens": [{"number": 1}]}
+
+            output = io.StringIO()
+            with patch.object(e, "Android", return_value=device), patch.object(native_engine, "detect", return_value=app), \
+                 patch.object(native_engine, "explore", side_effect=native), \
+                 patch.object(e, "load_settings", return_value=e.DEFAULT_SETTINGS.copy()), \
+                 contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+                manifest = e.main(["--inspect", PKG, "--serial", "test", "--json", "--output", str(Path(d) / "run")])
+            self.assertEqual(manifest["engine"], "native")
+            self.assertEqual(json.loads(output.getvalue())["engine"], "native")
+
+    def test_inspect_falls_back_to_the_legacy_engine_and_says_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            device = FakeAndroid()
+            device.screenshot = self.png
+            errors = io.StringIO()
+            with patch.object(e, "Android", return_value=device), \
+                 patch.object(e, "load_settings", return_value=e.DEFAULT_SETTINGS.copy()), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+                manifest = e.main(["--inspect", PKG, "--serial", "test", "--json", "--max-states", "1", "--delay", ".001",
+                                   "--output", str(Path(d) / "run")])
+            self.assertEqual(manifest["engine"], "legacy")
+            self.assertIn("APK Explorer 1.1.0", errors.getvalue())
+
     def test_breadth_visits_siblings_before_detail(self):
         class Nested(FakeAndroid):
             def dump(self):

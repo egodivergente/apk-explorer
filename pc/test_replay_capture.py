@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -74,6 +75,52 @@ class ReplayRouteTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "ADB invoked"):
                     replay(reference, base / "out.zip", base / "app.apk", "adb", "test")
                 adb.assert_called_once()
+
+    def test_installed_app_runs_the_replay_without_pushing_an_apk(self):
+        route = {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}]}
+        installed = "/data/app/~~x==/com.egodivergente.apkexplorer-y==/base.apk"
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv[3:])
+            line = " ".join(argv[3:])
+            stdout = {"shell getprop ro.product.model": "Pixel 8 Pro",
+                      "shell pm path com.egodivergente.apkexplorer": "package:" + installed + "\n",
+                      "shell dumpsys package com.egodivergente.apkexplorer": "versionCode=11 versionName=1.1.0"}.get(line, "")
+            if argv[3] == "pull":
+                with zipfile.ZipFile(argv[5], "w") as z:
+                    z.writestr("agent.json", json.dumps({"status": "replay_complete", "states": [{}, {}]}))
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            reference = base / "reference.zip"
+            with zipfile.ZipFile(reference, "w") as archive:
+                archive.writestr("route.json", json.dumps(route))
+            with patch("replay_capture.subprocess.run", side_effect=fake_run):
+                result = replay(reference, base / "out.zip", None, "adb", "test")
+        self.assertEqual(result["status"], "replay_complete")
+        self.assertEqual(result["captures"], 2)
+        self.assertFalse(any(c[0] == "push" and str(c[1]).endswith(".apk") for c in calls))
+        engine = next(c for c in calls if c[0] == "shell" and "app_process" in c[1])
+        self.assertTrue(engine[1].startswith("CLASSPATH='" + installed + "' app_process / com.egodivergente.apkexplorer.Engine test.app 20 "))
+
+    def test_old_app_is_refused_with_instructions(self):
+        route = {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}]}
+
+        def fake_run(argv, **kwargs):
+            line = " ".join(argv[3:])
+            stdout = "package:/data/app/x/base.apk" if "pm path" in line else "versionCode=10 versionName=1.0.1"
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            reference = base / "reference.zip"
+            with zipfile.ZipFile(reference, "w") as archive:
+                archive.writestr("route.json", json.dumps(route))
+            with patch("replay_capture.subprocess.run", side_effect=fake_run):
+                with self.assertRaisesRegex(RuntimeError, "anterior a 1.1.0"):
+                    replay(reference, base / "out.zip", None, "adb", "test")
 
 
 if __name__ == "__main__":

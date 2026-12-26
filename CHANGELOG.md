@@ -2,6 +2,14 @@
 
 Versiones de la app Android. La herramienta de PC se publica con el código.
 
+## 1.1.0 (2026-12-26)
+
+- APK Explorer se puede usar desde agentes de IA (Claude Code, Codex, Cursor u otro cliente MCP): listan tus apps, lanzan un recorrido o una observación, ven cada captura con sus botones, textos y medidas, y exportan el ZIP. Se arranca con `adb` desde el ordenador o con Termux y `rish` en el propio móvil. Cómo configurarlo, en [MCP.md](MCP.md).
+- Por defecto un agente solo puede explorar apps depurables, las que estás desarrollando. Cualquier otra la tienes que nombrar tú al arrancarlo, con `--allow`.
+- Las sesiones de los agentes van en su propia carpeta, sin mezclarse con las de la app; el móvil guarda las 10 últimas.
+- La app y un agente ya no pueden lanzar un recorrido a la vez: el segundo recibe un aviso y no toca nada.
+- `explorer.py --inspect` y `replay_capture.py` usan la app instalada en el móvil, sin compilar nada en el ordenador.
+
 ## 1.0.1 (2026-12-26)
 
 - Girar el móvil ya no cierra la galería, la comparación ni la revisión antes de exportar: conservas el sitio y lo que habías elegido.
