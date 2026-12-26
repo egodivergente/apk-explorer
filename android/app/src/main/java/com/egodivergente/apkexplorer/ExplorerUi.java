@@ -153,7 +153,8 @@ final class ExplorerUi {
         Map<String,String> entries=new LinkedHashMap<>();for(ResolveInfo r:found)if(!r.activityInfo.packageName.equals(a.getPackageName()))entries.putIfAbsent(r.activityInfo.packageName,r.loadLabel(a.getPackageManager()).toString());
         LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(20),dp(8),dp(20),0);
         EditText query=new EditText(a);query.setSingleLine(true);query.setHint(R.string.search_app);query.setTextColor(Color.WHITE);query.setHintTextColor(MUTED);query.setBackground(shape(GalleryView.RAISED,16));query.setPadding(dp(16),dp(12),dp(16),dp(12));box.addView(query,new LinearLayout.LayoutParams(-1,-2));
-        ListView list=new ListView(a);list.setDivider(null);list.setVerticalScrollBarEnabled(false);LinearLayout.LayoutParams tall=new LinearLayout.LayoutParams(-1,Math.min(dp(420),a.getResources().getDisplayMetrics().heightPixels*2/5));tall.topMargin=dp(8);box.addView(list,tall);
+        ListView list=new ListView(a){protected void onMeasure(int w,int h){super.onMeasure(w,MeasureSpec.makeMeasureSpec(Math.min(dp(420),getResources().getDisplayMetrics().heightPixels*2/5),MeasureSpec.EXACTLY));}};
+        list.setDivider(null);list.setVerticalScrollBarEnabled(false);LinearLayout.LayoutParams tall=new LinearLayout.LayoutParams(-1,-2);tall.topMargin=dp(8);box.addView(list,tall);
         List<String> ids=new ArrayList<>(entries.keySet());
         BaseAdapter adapter=new BaseAdapter(){
             public int getCount(){return ids.size();}
