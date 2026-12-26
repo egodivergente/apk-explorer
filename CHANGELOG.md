@@ -1,0 +1,33 @@
+# Cambios
+
+Versiones de la app Android. La herramienta de PC se publica con el código.
+
+## 1.0.0 (2026-12-26)
+
+Primera versión estable.
+
+- En español e inglés, según el idioma del móvil.
+- La app te guía para instalar, iniciar y permitir Shizuku.
+- El recorrido automático llega más lejos: entra en los menús pequeños, no se corta si la app abre otra y retoma el camino cuando un botón tarda en aparecer.
+- El recorrido evita también activar, desactivar y encender cosas, y reconoce muchas más formas de comprar, enviar, borrar o aceptar («Compra ahora», «Suscríbete», «Tramitar pedido», «Continuar»).
+- El recorrido automático pide permiso para enseñar su notificación, con el botón para detenerlo.
+- Las capturas sin título toman el nombre del botón que las abrió.
+- Repetir un recorrido guarda las mismas pantallas que la referencia y te lleva a Comparar.
+- La galería enseña las pantallas en cuadrícula, a buen tamaño, y la comparación indica qué lado es el antes y cuál el después.
+- Puedes borrar una sesión suelta o todo de una vez; se borra también la copia de trabajo que queda fuera de la app.
+- Enlace a la política de privacidad y exclusión de las copias de seguridad y de la transferencia entre móviles.
+- Icono redibujado, nítido a cualquier tamaño.
+- Preparada para Android 16.
+
+## 0.5.2-preview (2026-12-22)
+
+- Icono más grande.
+- Enlace a NoteShot en «Acerca de».
+
+## 0.5.1-preview (2026-12-21)
+
+- Nuevo icono y nueva paleta.
+
+## 0.5.0-preview (2026-12-21)
+
+- Primera versión pública: captura manual desde la notificación, recorrido automático, comparación y exportación en ZIP.

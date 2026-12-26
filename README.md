@@ -1,32 +1,43 @@
 # APK Explorer
 
-[![Descargas](https://img.shields.io/github/downloads/egodivergente/apk-explorer/total)](https://github.com/egodivergente/apk-explorer/releases)
+[![Versión](https://img.shields.io/github/v/release/egodivergente/apk-explorer?label=versi%C3%B3n)](https://github.com/egodivergente/apk-explorer/releases/latest)
+[![Descargas](https://img.shields.io/github/downloads/egodivergente/apk-explorer/total?label=descargas)](https://github.com/egodivergente/apk-explorer/releases)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue)](LICENSE)
 
-**Recorre tus apps Android, captura sus pantallas y llévate el resultado ordenado para revisarlo.** Gratis, de código abierto, local y sin cuentas.
+**Recorre tus apps Android, captura sus pantallas y llévate el resultado ordenado para revisarlo.** Gratis, de código abierto, local y sin cuentas. [Read this in English](README.en.md).
 
-Nació para revisar el diseño de mis propias apps: ver todas sus pantallas de un vistazo, compararlas antes y después de un cambio y detectar lo que falla. Sirve igual para QA, para documentar una app o para preparar capturas de una ficha de tienda.
+<p>
+  <img src="android/fastlane/metadata/android/es-ES/images/phoneScreenshots/1-resultados.png" width="24%" alt="Resultados de un recorrido">
+  <img src="android/fastlane/metadata/android/es-ES/images/phoneScreenshots/2-galeria.png" width="24%" alt="Galería con las pantallas de una app">
+  <img src="android/fastlane/metadata/android/es-ES/images/phoneScreenshots/3-comparar.png" width="24%" alt="La misma pantalla antes y después">
+  <img src="android/fastlane/metadata/android/es-ES/images/phoneScreenshots/4-exportar.png" width="24%" alt="Revisión de las capturas antes de exportar">
+</p>
+
+Nació para revisar el diseño de mis propias apps: ver todas sus pantallas de un vistazo, compararlas antes y después de un cambio y detectar lo que falla. Sirve igual para hacer pruebas, documentar una app o preparar las capturas de una ficha de tienda.
 
 Hay dos formas de usarlo:
 
-| | Qué es | Cómo se maneja |
+| | Qué hace | Desde dónde |
 |---|---|---|
-| **[App Android](android/README.md)** | Observa la app que tú navegas y captura con un botón de la notificación. Pinta de negro los campos de texto antes de guardar, te deja revisar y quitar capturas, y compara el antes y el después. | Desde el móvil, con [Shizuku](https://shizuku.rikka.app/). |
-| **[Herramienta de PC](pc/README.md)** | Explora una APK por ADB, genera una galería HTML y un mapa de navegación, y puede renderizar pantallas Compose y XML desde el código. Pensada también para agentes de IA. | Desde Windows o Linux, con Python y ADB. |
+| **[App Android](android/README.md)** | Captura mientras navegas tú, o recorre la app sola en una pantalla virtual. Guarda cada sesión, compara el antes y el después y exporta un ZIP que revisas antes. | El móvil, con [Shizuku](https://shizuku.rikka.app/). |
+| **[Herramienta de PC](pc/README.md)** | Explora una APK por ADB, genera una galería HTML y un mapa de navegación, y puede dibujar pantallas Compose y XML desde el código. Pensada también para agentes de IA. | Windows o Linux, con Python y ADB. |
 
 ## Descargar
 
-**La APK está en [Releases](https://github.com/egodivergente/apk-explorer/releases).** Requiere Android 14 o superior y Shizuku. Google Play: próximamente.
+**La APK está en la [última versión](https://github.com/egodivergente/apk-explorer/releases/latest).** Android 14 o superior y Shizuku. Google Play: próximamente.
 
-> **Estado:** versión preliminar (0.5.2-preview). Cubre parte de cada app, no toda: las pantallas con Canvas, juegos, gestos especiales o contenido dependiente del servidor pueden necesitar recorridos propios. Las capturas pueden mostrar datos privados: revísalas antes de compartirlas.
+Qué cambia en cada versión: [CHANGELOG](CHANGELOG.md).
 
 ## Mejor con NoteShot
 
-**[NoteShot](https://github.com/egodivergente/noteshot-app)** deja marcar imágenes con flechas, marcos y notas y las exporta en un ZIP con un `LEEME-PARA-IA.md` listo para dárselo a un agente de IA. El flujo: capturas las pantallas con APK Explorer, abres las imágenes del ZIP compartiéndolas con NoteShot y señalas lo que falla. Un botón directo «Enviar a NoteShot» desde APK Explorer está pendiente.
+**[NoteShot](https://github.com/egodivergente/noteshot-app)** marca imágenes con flechas, marcos y notas y las exporta en un ZIP listo para un agente de IA. Exporta las pantallas con APK Explorer, descomprime el ZIP, comparte las imágenes con NoteShot y señala lo que falla.
 
 ## Privacidad
 
-Todo ocurre en tu dispositivo o en tu equipo. No hay servidores ni cuentas, y las capturas no se envían a ningún sitio. La app protege los campos de texto, pero **no oculta el resto del contenido visible**: revisa las imágenes antes de compartirlas.
+Todo ocurre en tu móvil o en tu equipo. La app Android no tiene permiso de Internet, y las capturas solo salen de ahí cuando tú las exportas. Antes de guardar tapa de negro los campos de texto y las contraseñas, pero **no oculta el resto del contenido visible**: revisa las imágenes antes de compartirlas.
+
+[Política de privacidad completa](https://egodivergente.com/apk-explorer/privacidad/).
 
 ## Licencia
 
-MIT. Hecho por [egodivergente](https://github.com/egodivergente) · [egodivergente.com](https://egodivergente.com)
+[MIT](LICENSE). Hecho por [egodivergente](https://github.com/egodivergente) · [egodivergente.com](https://egodivergente.com)

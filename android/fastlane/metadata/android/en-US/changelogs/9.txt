@@ -1,0 +1,5 @@
+First stable release.
+• In English and Spanish.
+• Guides you through starting Shizuku.
+• The automatic run reaches more screens and avoids turning things on or off.
+• Delete one session or everything at once.

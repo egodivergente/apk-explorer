@@ -1,0 +1,24 @@
+Todas las pantallas de una app, capturadas y en orden. Tú navegas, o APK Explorer la recorre por ti.
+
+APK Explorer está pensada para quien hace apps, las prueba o las documenta. Reúne sus pantallas en una galería, te deja compararlas antes y después de una actualización y las exporta en un ZIP.
+
+Necesita Shizuku
+Android no deja que una app mire a otra. Shizuku es una app gratuita y de código abierto que da ese acceso sin root. APK Explorer te guía para instalarla y ponerla en marcha. Sin Shizuku, APK Explorer no puede capturar. Requiere Android 14 o superior.
+
+Dos formas de capturar
+• Mientras navegas: úsala como siempre y pulsa Capturar en la notificación cuando una pantalla te interese. APK Explorer no pulsa nada.
+• Recorrido automático: abre la app en una pantalla virtual y pulsa menús, pestañas y detalles por su cuenta. Tú puedes seguir usando el móvil. Evita comprar, enviar, borrar y cambiar ajustes.
+
+Qué haces con las capturas
+• Verlas en una galería, con el nombre de cada pantalla.
+• Marcar una sesión como referencia, repetir el recorrido tras actualizar la app y ver cada pantalla antes y después.
+• Exportar un ZIP. Antes eliges qué capturas salen, con aviso en las que pueden llevar datos personales.
+
+Conviene saber
+• El recorrido automático usa la app con tu sesión y tus datos. Ninguna regla es perfecta: si dentro hay algo importante, usa una cuenta de prueba.
+• No llega a todo. Los juegos, los gestos especiales y lo que depende de un servidor pueden quedar fuera.
+
+Privacidad
+Gratis, de código abierto, sin cuenta, sin anuncios y sin permiso de Internet. Las capturas se quedan en tu móvil hasta que tú las exportas. Los campos de texto y las contraseñas se tapan de negro antes de guardar; revisa el resto antes de compartirlo.
+
+APK Explorer no está relacionada con el proyecto Shizuku ni respaldada por él.

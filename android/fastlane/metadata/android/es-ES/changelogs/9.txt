@@ -1,0 +1,5 @@
+Primera versión estable.
+• En español e inglés.
+• Te guía para poner en marcha Shizuku.
+• El recorrido automático llega a más pantallas y evita activar o desactivar cosas.
+• Borra una sesión o todo de una vez.
