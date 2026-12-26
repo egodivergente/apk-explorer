@@ -14,4 +14,5 @@ interface IExplorer {
     String statusData() = 9;
     void language(String tag) = 10;
     boolean clear() = 11;
+    boolean forget(String packageName, String mode, boolean latest) = 12;
 }

@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     private volatile IExplorer service;
     private ExplorerUi screen;
     private SessionStore store;
-    private String drawnPage="", engineMessage="", finishedId="", currentSession="", pendingArchiveId="";
+    private String drawnPage="", engineMessage="", finishedId="", currentSession="", pendingArchiveId="", pendingMode="";
     private int statusFailures;
     private boolean connecting, destroyed, backTaken;
     private volatile boolean pollBusy, collecting;
@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
             IExplorer engine=IExplorer.Stub.asInterface(binder);
             service=engine;CaptureControlsService.engine=engine;connecting=false;statusFailures=0;handler.removeCallbacks(giveUp);
             String language=getResources().getConfiguration().getLocales().get(0).getLanguage();
-            io.execute(()->{try{engine.language(language);}catch(Exception ignored){}});
+            io.execute(()->{try{engine.language(language);}catch(Exception ignored){}forgetDeleted(engine);});
             home();refreshResume();
         }
         public void onServiceDisconnected(ComponentName name){lostEngine();}
@@ -85,7 +85,7 @@ public final class MainActivity extends Activity {
         store=SessionStore.forFiles(getFilesDir());
         s.pkg=getPreferences(0).getString("package","");if(!s.pkg.isEmpty()&&!installed(s.pkg))s.pkg="";
         s.limit=getPreferences(0).getInt("limit",12);
-        if(state!=null){s.page=state.getString("page","explore");pendingArchiveId=state.getString("archive","");finishedId=state.getString("finished","");exportFile=exportTemp(state.getString("export",""));}
+        if(state!=null){s.page=state.getString("page","explore");pendingArchiveId=state.getString("archive","");finishedId=state.getString("finished","");pendingMode=state.getString("pending","");exportFile=exportTemp(state.getString("export",""));}
         home();
         final String restoreId=pendingArchiveId;
         io.execute(()->{
@@ -100,7 +100,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();if(s.archive==null&&CaptureControlsService.savedArchive!=null)s.archive=CaptureControlsService.savedArchive;home();}
     @Override protected void onSaveInstanceState(Bundle state){
         state.putString("page",s.page);state.putString("archive",s.archive==null?pendingArchiveId:s.archive.getName().replace(".zip",""));
-        state.putString("finished",finishedId);state.putString("export",exportFile==null?"":exportFile.getName());super.onSaveInstanceState(state);
+        state.putString("finished",finishedId);state.putString("pending",pendingMode);state.putString("export",exportFile==null?"":exportFile.getName());super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy(){destroyed=true;handler.removeCallbacksAndMessages(null);Shizuku.removeRequestPermissionResultListener(permission);Shizuku.removeBinderReceivedListener(started);io.shutdown();super.onDestroy();}
 
@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
         public void save(){saveReference();}
         public void history(){showHistory();}
         public void compare(){if(s.reference!=null&&s.archive!=null&&!s.reference.equals(s.archive))ComparisonView.show(MainActivity.this,s.reference,s.archive);else showMessage(getString(R.string.compare_needs_after));}
-        public void resume(){confirmAutomatic(MainActivity.this::startResume);}
+        public void resume(){confirmAutomatic("resume");}
         public void wipe(){deleteEverything();}
         public SessionStore.Session session(File file){return store.session(file);}
     };
@@ -148,17 +148,23 @@ public final class MainActivity extends Activity {
         if(service==null){connect();return;}
         if(connecting||collecting||CaptureControlsService.saving||(CaptureControlsService.alive&&!CaptureControlsService.savedSession.equals(currentSession))){showMessage(getString(R.string.wait_saving));return;}
         if(!mode.equals("replay")&&s.pkg.isEmpty())return;
-        if(!mode.equals("observe")){confirmAutomatic(()->startMode(mode));return;}
-        if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED){startMode(mode);return;}
+        if(!mode.equals("observe")){confirmAutomatic(mode);return;}
+        if(canNotify()){startMode(mode);return;}
         new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_body)
-            .setPositiveButton(R.string.allow,(d,w)->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},ASK_NOTIFICATIONS)).setNegativeButton(R.string.cancel,null).show();
+            .setPositiveButton(R.string.allow,(d,w)->askNotifications(mode)).setNegativeButton(R.string.cancel,null).show();
     }
-    private void confirmAutomatic(Runnable run){new AlertDialog.Builder(this).setTitle(R.string.auto_title).setMessage(R.string.auto_body)
-        .setPositiveButton(R.string.auto_start,(d,w)->run.run()).setNegativeButton(R.string.cancel,null).show();}
+    private void confirmAutomatic(String mode){new AlertDialog.Builder(this).setTitle(R.string.auto_title).setMessage(R.string.auto_body)
+        .setPositiveButton(R.string.auto_start,(d,w)->{if(canNotify())startConfirmed(mode);else askNotifications(mode);}).setNegativeButton(R.string.cancel,null).show();}
+    private void startConfirmed(String mode){if(mode.equals("resume"))startResume();else startMode(mode);}
+    private boolean canNotify(){return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;}
+    /** The notification says what is going on and carries the button to stop it. Only capturing by hand depends on it. */
+    private void askNotifications(String mode){pendingMode=mode;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},ASK_NOTIFICATIONS);}
     @Override public void onRequestPermissionsResult(int request,String[] names,int[] grants){
         super.onRequestPermissionsResult(request,names,grants);
         if(request!=ASK_NOTIFICATIONS)return;
-        if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){begin("observe");return;}
+        String mode=pendingMode;pendingMode="";
+        if(mode.isEmpty()||grants.length==0)return;
+        if(grants[0]==PackageManager.PERMISSION_GRANTED||!mode.equals("observe")){if(!s.active)startConfirmed(mode);return;}
         // Android stops asking after two refusals: from then on the only way is the app's settings.
         if(shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){showMessage(getString(R.string.notification_needed));return;}
         new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_needed)
@@ -285,10 +291,24 @@ public final class MainActivity extends Activity {
         });
     });}
     private void deleteSession(SessionStore.Session x){io.execute(()->{try{
+        boolean inUse=store.latestOfKind(x);
         store.delete(x.file);if(x.file.equals(CaptureControlsService.savedArchive))CaptureControlsService.savedArchive=null;
+        Set<String> copies=new HashSet<>(getPreferences(0).getStringSet("forget",Collections.emptySet()));
+        copies.add(x.pkg+"|"+x.mode+"|"+inUse);getPreferences(0).edit().putStringSet("forget",copies).commit();
+        forgetDeleted(service);
         File latest=store.latest(),ref=store.reference();
-        handler.post(()->{if(x.file.equals(s.archive))s.archive=latest;s.reference=ref;home();showMessage(getString(R.string.session_deleted));});
+        handler.post(()->{if(x.file.equals(s.archive))s.archive=latest;s.reference=ref;home();refreshResume();showMessage(getString(R.string.session_deleted));});
     }catch(Exception e){showMessage(e.getMessage());}});}
+    /** The engine's copy of a deleted session goes too: now, or the next time Shizuku is connected, before anything else runs. */
+    private void forgetDeleted(IExplorer engine){
+        Set<String> copies=getPreferences(0).getStringSet("forget",Collections.emptySet()),left=new HashSet<>();
+        if(engine==null||copies.isEmpty())return;
+        for(String copy:copies){
+            String[] p=copy.split("\\|",3);
+            try{if(p.length==3&&!engine.forget(p[0],p[1],Boolean.parseBoolean(p[2])))left.add(copy);}catch(Exception e){left.add(copy);}
+        }
+        getPreferences(0).edit().putStringSet("forget",left).commit();
+    }
     /** Everything the app keeps: saved sessions, 0.4 leftovers, export temporaries and the engine's own copies. */
     private void deleteEverything(){
         if(s.active||collecting||CaptureControlsService.saving||CaptureControlsService.alive){showMessage(getString(R.string.wait_saving));return;}

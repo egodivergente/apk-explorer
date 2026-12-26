@@ -115,6 +115,12 @@ public final class SessionStore {
         return null;
     }
 
+    /** No saved session of the same app and kind is newer: its working copy is the one still in use. */
+    public synchronized boolean latestOfKind(Session x){
+        for(Session o:list())if(o.pkg.equals(x.pkg)&&o.mode.equals(x.mode)&&o.createdAt>x.createdAt)return false;
+        return true;
+    }
+
     public synchronized File latest(){List<Session> all=list();return all.isEmpty()?null:all.get(0).file;}
 
     public synchronized File byId(String id){

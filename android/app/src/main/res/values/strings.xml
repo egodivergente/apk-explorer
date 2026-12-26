@@ -42,7 +42,7 @@
     <string name="resuming">Picking up where it left off…</string>
     <string name="wait_saving">Wait until the current session finishes saving.</string>
     <string name="auto_title">Start the automatic run?</string>
-    <string name="auto_body">It opens the app on a virtual screen and taps menus, tabs and details on its own. It avoids buying, sending, deleting and changing settings, but no rule is perfect: if the app holds anything important, use a test account.</string>
+    <string name="auto_body">It opens the app from the start on a virtual screen and taps menus, tabs and details on its own. It avoids buying, sending, deleting and changing settings, but no rule is perfect: if the app holds anything important, use a test account. Save any unfinished work in it first.</string>
     <string name="auto_start">Start</string>
     <string name="observe_ready_title">Ready to capture</string>
     <string name="observe_ready_body">Open %1$s, move around as usual and tap Capture in the notification whenever a screen matters.</string>

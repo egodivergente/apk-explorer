@@ -80,5 +80,11 @@ public final class ExplorerService extends IExplorer.Stub {
     public void language(String tag){Txt.use(tag);}
     /** Removes the engine's working copies; refused while a session is running. */
     public synchronized boolean clear(){if(busy())return false;engine=null;return Engine.clearAll();}
+    /** Removes the working copy of one deleted session. A run in progress keeps its folder: what was there before is already set aside. */
+    public synchronized boolean forget(String pkg,String mode,boolean latest){
+        Engine e=engine;boolean mine=e!=null&&e.belongsTo(pkg,mode),inUse=mine&&e.running;
+        if(mine&&latest&&!inUse)engine=null;
+        return Engine.forget(new File(Engine.ROOT),pkg,mode,latest&&!inUse);
+    }
     public void destroy() { stop(); new Thread(()->{try{Thread.sleep(3000);}catch(Exception ignored){} System.exit(0);}).start(); }
 }

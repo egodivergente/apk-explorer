@@ -38,7 +38,7 @@
     <string name="resuming">Retomando el recorrido…</string>
     <string name="wait_saving">Espera a que termine de guardarse la sesión actual.</string>
     <string name="auto_title">¿Empezar el recorrido automático?</string>
-    <string name="auto_body">Abre la app en una pantalla virtual y pulsa sola menús, pestañas y detalles. Evita comprar, enviar, borrar y cambiar ajustes, pero ninguna regla es perfecta: si dentro hay algo importante, usa una cuenta de prueba.</string>
+    <string name="auto_body">Abre la app desde el principio en una pantalla virtual y pulsa sola menús, pestañas y detalles. Evita comprar, enviar, borrar y cambiar ajustes, pero ninguna regla es perfecta: si dentro hay algo importante, usa una cuenta de prueba. Guarda antes lo que tengas a medias en ella.</string>
     <string name="auto_start">Empezar</string>
     <string name="observe_ready_title">Todo listo para capturar</string>
     <string name="observe_ready_body">Abre %1$s, úsala como siempre y pulsa Capturar en la notificación cuando una pantalla te interese.</string>

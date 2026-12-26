@@ -105,19 +105,19 @@ public final class Engine implements Runnable {
     public Engine(Context ctx,String packageName,int max){this(ctx,packageName,max,false);}
     public Engine(Context ctx,String packageName,int max,boolean resumeSession){
         context=ctx;pkg=packageName;limit=max;resume=resumeSession;
-        dir=new File(ROOT+"/"+packageName+"/session");
+        dir=new File(ROOT+"/"+packageName+"/"+folder("explore"));
         sessionId="explore-"+System.currentTimeMillis();
     }
     private Engine(Context ctx,String packageName,int max,String id,boolean observeOnly){
         context=ctx;pkg=packageName;limit=max;resume=false;observe=observeOnly;sessionId=id;
-        dir=new File(ROOT+"/"+packageName+"/observe");
+        dir=new File(ROOT+"/"+packageName+"/"+folder("observe"));
         status=Txt.t("Preparando observación…","Preparing to observe…");
     }
     /** Manual observation of the physical display: nothing is opened, restarted or pressed. */
     public static Engine observe(Context ctx,String packageName,int max){return new Engine(ctx,packageName,max,"observe-"+System.currentTimeMillis(),true);}
     public Engine(Context ctx,String packageName,int max,String plan)throws Exception {
         context=ctx;pkg=packageName;limit=max;resume=false;
-        dir=new File(ROOT+"/"+packageName+"/replay");
+        dir=new File(ROOT+"/"+packageName+"/"+folder("replay"));
         sessionId="replay-"+System.currentTimeMillis();
         try{replay=ActionPolicy.parsePlan(plan,pkg);}catch(IllegalArgumentException e){throw new IOException(e.getMessage());}
     }
@@ -157,6 +157,21 @@ public final class Engine implements Runnable {
 
     /** Removes every working copy the engine keeps in Shizuku's folder. True when nothing is left. */
     static boolean clearAll(){File root=new File(ROOT);deleteTree(root);return !root.exists();}
+    /**
+     * Removes the working copy of a session the person deleted. The copy in use belongs to the latest session of each kind;
+     * the ones set aside are older and nothing reads them, so they go in any case.
+     */
+    static boolean forget(File root,String packageName,String mode,boolean latest){
+        if(!ActionPolicy.validPackage(packageName))return false;
+        String folder=folder(mode);File parent=new File(root,packageName);
+        File[] copies=parent.listFiles((dir,name)->name.matches(folder+"-\\d+")||latest&&name.equals(folder));
+        boolean clean=true;
+        if(copies!=null)for(File f:copies){deleteTree(f);clean&=!f.exists();}
+        String[] left=parent.list();if(left!=null&&left.length==0)parent.delete();
+        return clean;
+    }
+    private static String folder(String mode){return mode.equals("observe")?"observe":mode.equals("replay")?"replay":"session";}
+    boolean belongsTo(String packageName,String mode){return pkg.equals(packageName)&&mode().equals(mode);}
     private static void deleteTree(File f){
         if(!java.nio.file.Files.isSymbolicLink(f.toPath())){File[] kids=f.listFiles();if(kids!=null)for(File k:kids)deleteTree(k);}
         f.delete();
@@ -942,16 +957,14 @@ public final class Engine implements Runnable {
             JSONArray errors=new JSONArray();
             for(ExplorationModel.Event e:model.events)errors.put(new JSONObject().put("type",e.type).put("message",e.message).put("screen",e.screen).put("step",e.step));
             agent.put("events",errors);
-            out.put("exploration.json",model.toJson().toString(2).getBytes(StandardCharsets.UTF_8));
+            // The archive is refused if a JSON file is too large, and this one is only an extra: the session must not depend on it.
+            byte[] exploration=ActionPolicy.fitting(model.toJson(),"events","edges","path");
+            if(exploration!=null)out.put("exploration.json",exploration);
             out.put("REPORT.md",AuditReport.markdown(model,meta()).getBytes(StandardCharsets.UTF_8));
             out.put("index.html",AuditReport.html(model,meta()).getBytes(StandardCharsets.UTF_8));
         }
-        byte[] agentBytes=agent.toString(2).getBytes(StandardCharsets.UTF_8);
-        if(agentBytes.length>ActionPolicy.MAX_JSON_BYTES){
-            agent.put("events",new JSONArray()).put("edges",new JSONArray()).put("truncated","events and edges removed to respect "+ActionPolicy.MAX_JSON_BYTES+" bytes; see exploration.json");
-            agentBytes=agent.toString().getBytes(StandardCharsets.UTF_8);
-            if(agentBytes.length>ActionPolicy.MAX_JSON_BYTES)throw new IOException(Txt.t("agent.json supera el tamaño máximo","agent.json is over the size limit"));
-        }
+        byte[] agentBytes=ActionPolicy.fitting(agent,"events","edges");
+        if(agentBytes==null)throw new IOException(Txt.t("agent.json supera el tamaño máximo","agent.json is over the size limit"));
         out.put("agent.json",agentBytes);
         return out;
     }

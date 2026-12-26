@@ -90,6 +90,12 @@ public class ComparisonPlanTest {
         assertTrue(p.warnings.stream().noneMatch(w->w.contains("truncado")));
     }
 
+    @Test public void runsThatNeverPressedAnythingStillShareTheirFirstScreen()throws Exception{
+        ComparisonView.Plan p=ComparisonView.plan(ArchiveFixtures.agent("com.example.app","finished_partial",new JSONArray(),0),ArchiveFixtures.agent("com.example.app","finished_partial",new JSONArray(),0));
+        assertFalse(p.manual);
+        assertEquals(1,p.pairs.size());
+    }
+
     @Test public void gallerySectionsFollowCaptureOrder()throws Exception{
         JSONObject agent=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0,1);
         agent.getJSONArray("states").getJSONObject(1).put("section","ajustes");

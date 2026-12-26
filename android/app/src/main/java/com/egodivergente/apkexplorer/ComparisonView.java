@@ -50,7 +50,7 @@ public final class ComparisonView {
         JSONArray rb=steps(before),ra=steps(after);
         truncation(before,Txt.t("Antes","Before"),p);truncation(after,Txt.t("Después","After"),p);
         if(ArchiveValidator.modeOf(before).equals("observe")||ArchiveValidator.modeOf(after).equals("observe"))p.reason=Txt.t("Captura manual: no hay recorrido con el que alinear pantallas.","Manual capture: there is no run to line the screens up with.");
-        else if(rb==null||ra==null||rb.length()==0||ra.length()==0)p.reason=Txt.t("Falta el recorrido en alguna captura.","One of the captures has no run.");
+        else if(rb==null||ra==null)p.reason=Txt.t("Falta el recorrido en alguna captura.","One of the captures has no run.");
         else if(geometry)p.reason=Txt.t("Tamaño o densidad de pantalla distintos: los pasos no son comparables de forma fiable.","Different screen size or density: the steps cannot be compared reliably.");
         if(!p.reason.isEmpty()){p.manual=true;for(int i=0;i<nb;i++)p.unpairedBefore.add(i);for(int i=0;i<na;i++)p.unpairedAfter.add(i);return p;}
         Map<Integer,List<Integer>> byB=byStep(sb),byA=byStep(sa);

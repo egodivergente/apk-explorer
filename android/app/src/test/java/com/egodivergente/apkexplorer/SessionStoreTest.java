@@ -47,6 +47,35 @@ public class SessionStoreTest {
         assertNull(store.reference());assertTrue(store.list().isEmpty());
     }
 
+    @Test public void deletingASessionOnlyClaimsTheWorkingCopyItLeft()throws Exception{
+        SessionStore store=new SessionStore(tmp.newFolder());
+        JSONObject older=ArchiveFixtures.agent("com.example.a","finished_partial",new JSONArray().put(ArchiveFixtures.click("Ajustes")),0,1),newer=new JSONObject(older.toString()).put("started_at",2000L);
+        File a,b;
+        try(InputStream in=new FileInputStream(ArchiveFixtures.write(tmp.newFile(),ArchiveFixtures.entries(older)))){a=store.importArchive(in);}
+        try(InputStream in=new FileInputStream(ArchiveFixtures.write(tmp.newFile(),ArchiveFixtures.entries(newer)))){b=store.importArchive(in);}
+        File other=importValid(store,"com.example.b");
+        assertFalse(store.latestOfKind(store.session(a)));
+        assertTrue(store.latestOfKind(store.session(b)));
+        assertTrue(store.latestOfKind(store.session(other)));
+    }
+
+    @Test public void theWorkingCopyOfADeletedSessionIsRemoved()throws Exception{
+        File root=tmp.newFolder();
+        for(String name:new String[]{"session/screens/inicio","session-1000/screens","observe","replay","replay-2000"})assertTrue(new File(root,"com.example.a/"+name).mkdirs());
+        assertTrue(new File(root,"com.example.b/session").mkdirs());
+        Files.write(new File(root,"com.example.a/session/screens/inicio/001-inicio.png").toPath(),ArchiveFixtures.PNG);
+
+        assertTrue(Engine.forget(root,"com.example.a","explore",false));
+        assertTrue(new File(root,"com.example.a/session").exists());assertFalse(new File(root,"com.example.a/session-1000").exists());
+        assertTrue(Engine.forget(root,"com.example.a","explore",true));
+        assertFalse(new File(root,"com.example.a/session").exists());assertTrue(new File(root,"com.example.a/replay-2000").exists());
+        assertTrue(Engine.forget(root,"com.example.a","replay",true));assertTrue(Engine.forget(root,"com.example.a","observe",true));
+        assertFalse(new File(root,"com.example.a").exists());assertTrue(new File(root,"com.example.b/session").exists());
+
+        assertFalse(Engine.forget(root,"../com.example.b","explore",true));
+        assertTrue(Engine.forget(root,"com.example.c","explore",true));
+    }
+
     @Test public void refusesFilesOutsideTheStore()throws Exception{
         File files=tmp.newFolder();SessionStore store=new SessionStore(files);
         File outside=ArchiveFixtures.valid(tmp.newFile("outside.zip"),"com.example.a");

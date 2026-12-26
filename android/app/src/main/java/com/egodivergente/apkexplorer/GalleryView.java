@@ -134,8 +134,9 @@ public final class GalleryView {
             thumb.setTag(s.image);
             Bitmap b=cache.get(s.image);thumb.setImageBitmap(b);
             if(b!=null||!loading.add(s.image))return;
+            int side=thumb.getLayoutParams().height;
             try{io.execute(()->{
-                Bitmap decoded=decode(zip,s.image,dp(a,300));
+                Bitmap decoded=decode(zip,s.image,side);
                 a.runOnUiThread(()->{loading.remove(s.image);if(decoded!=null){cache.put(s.image,decoded);notifyDataSetChanged();}});
             });}catch(RejectedExecutionException ignored){}
         }

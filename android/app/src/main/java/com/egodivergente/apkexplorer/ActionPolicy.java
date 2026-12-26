@@ -12,6 +12,31 @@ public final class ActionPolicy {
      * accounts or attached content even when no explicit "confirm" step follows.
      */
     private static final Pattern RISK_EXTRA = Pattern.compile("\\b(favorite|favorito|favoritos|unfavorite|like|me gusta|star|estrella|destacar|fijar|pin|upscale|escalar|mejorar|enhance|procesar|process|convertir|convert|ejecutar|run|iniciar|start|analizar|analyze|transcribir|transcribe|traducir|translate|renderizar|render|animar|animate|regenerar|regenerate|reintentar|retry|copiar|copy|pegar|paste|duplicar|duplicate|clonar|fusionar|merge|cortar|cut|recortar|trim|rotar|rotate|girar|ocultar|hide|esconder|mostrar oculto|aumentar|reducir|disminuir|incrementar|decrementar|increase|decrease|restaurar|restore|nueva|nuevo|new|conectar|connect|desconectar|disconnect|activar|desactivar|encender|apagar|habilitar|deshabilitar|turn (on|off)|switch|enable|disable|activate|deactivate|vincular|autorizar|authorize|abrir flow|abrir en|open in|nueva conversacion|nuevo chat|new chat|new conversation|cambiar|change|modificar|modify|cerrar (la )?conversacion|archivar|archive|responder|reply|respond|preguntar|ask|parar|detener|stop|interrumpir|pausar|pause|razonamiento|reasoning|temperatura|temperature|hacer (una )?foto|tomar (una )?foto|take (a )?photo|camara|camera|grabar|record|dictar|hablar|voz|voice|microfono|escanear|scan|linterna|quitar|quita|retirar|trash|papelera|bin|discard|descartar|cancel subscription|cancelar suscripcion|sign ?out|sign ?in|sign ?up|log ?out|log ?in|logout|cerrar sesion|iniciar sesion|registrar\\w*|salir|exit|mark all|select all|unselect|deselect|marcar|desmarcar|seleccionar|deseleccionar|adjuntar|attach|al agente|to agent|usar en|use in|enviar a|send to|publicar|post|comment\\w*|comentar|pedir|solicitar|request|apply|aplicar|update|actualizar|renovar|renew|top ?up|recargar|checkout|pagos?|payment|unirse|join|follow|seguir|invite|invitar|call|llamar|dial|sms|emergencia|emergency|factory|fabrica|wipe|formatear|format|permisos?|permission|grant|otorgar|bloquear|block|report|reportar|denunciar|capturar|^capture$)\\b");
+    /** What hangs from a Spanish verb: "compra", "comprar", "cómpralo", "suscríbete". */
+    private static final String ES_END = "r?(se|me|te|nos)?(l[aeo]s?)?";
+    /**
+     * Third layer added in 1.0.0: the same commitments said in other words. Buttons rarely use the infinitive
+     * ("Compra ahora", "Suscríbete", "Tramitar pedido", "Try it free"), and "Yes" or "Continue" accept something that
+     * cannot be judged from the label. Navigation words are left out on purpose.
+     */
+    private static final Pattern COMMIT = Pattern.compile("\\b("
+        // Spanish: orders to the app or to the person.
+        + "(compra|paga|abona|envia|reenvia|elimina|borra|vacia|confirma|acepta|instala|desinstala|guarda|publica|republica|crea|agrega|importa|exporta|descarga|edita|dona|reserva|contrata|alquila|solicita|registra|conecta|vincula|desvincula|autoriza|adjunta|actualiza|recarga|graba|escanea|duplica|descarta|restaura|bloquea|desbloquea|denuncia|reporta|aplica|modifica|cambia|ejecuta|comenta|archiva|desarchiva|llama|videollama|firma|vota|valora|puntua|silencia|sincroniza|retira|finaliza|tramita|anula|canjea|empareja|reacciona|retuitea|reinicia|restablece|suscribe|permite|anade|comparte|pide|convierte|traduce|vende|invierte|transfiere|responde|mueve|sube|sigue|renueva|une)" + ES_END
+        + "|(genera|inicia|realiza)r?|suscriba(se)?|(compre|pague|envie|elimine|borre|confirme|acepte|descargue|registre|contrate|solicite)(se|l[aeo]s?)?"
+        + "|suscribir\\w*|invertir|apostar|apuesta|proceder|procede|deshacer|rehacer|resetear|videollamada|llamada|bizum|donacion|de baja|dejar de|hazte|cerrar (mi |la |tu )?cuenta"
+        + "|(hacer|haz|completar?|cancelar?) (.* )?(pedido|pago|compra|reserva|cita|transferencia|donacion|suscripcion|membresia|renovacion|envio|viaje|plan|cuenta|servicio|registro|prueba)"
+        + "|(probar|prueba|pruebal[oa]) (.* )?(gratis|gratuit\\w*)|prueba gratuita|pasar?(te|se|me)? a (pro|premium|plus)"
+        // English.
+        + "|un(subscribe|follow|friend|block|mute|pin|save|star|archive|link|pair|lock|do|send|hide|share|register)"
+        + "|upgrade|downgrade|donate|donation|reserve|forward|repost|retweet|withdraw|deposit|redeem|claim|hire|rent|sell|bid|bet|invest|swap|trade|vote|sync|pair|mute|redo|reboot|restart|proceed|check (in|out)|opt (in|out)|video ?call|(cancel|close) (my |the |your |this )?(booking|reservation|appointment|membership|account|plan|trip|service)"
+        + "|(get|go|try|unlock|start) (.* )?(premium|pro|plus|vip|free)|free trial|book (now|a|an|the|your|this|it)|rate (us|it|this|the|app)|sign (and|document|here)"
+        // The app reads Spanish and English; these only keep the worst from happening in another language.
+        + "|acheter|achetez|payer|supprimer|effacer|envoyer|abonner|commander|confirmer|accepter|valider|publier|partager|telecharger|deconnecter|reserver|installer|desinstaller|enregistrer|modifier|ajouter|creer|appeler|repondre"
+        + "|kaufen|bezahlen|zahlen|loschen|senden|abonnieren|bestellen|kostenpflichtig|bestatigen|akzeptieren|zustimmen|speichern|teilen|herunterladen|hochladen|abmelden|anmelden|kundigen|buchen|spenden|anrufen|hinzufugen|erstellen|andern|bearbeiten|entfernen|installieren|deinstallieren|veroffentlichen"
+        + "|(acquista|cancella|invia|conferma|accetta|salva|ordina|prenota|installa|disinstalla|pubblica)(re)?|abbonati|condividi|scarica|esci|accedi|chiama|aggiungi|rimuovi|excluir|assinar|assine|salvar|sair|aceitar|doar"
+        + ")\\b");
+    /** Answers to a question the label does not carry: "Sí", "OK", "Continuar", "Yes, delete". */
+    private static final Pattern ANSWER = Pattern.compile("^(si|yes|ok|okay|vale|agree|i agree|de acuerdo|estoy de acuerdo|acepto|book|rate|sign)([\\s.!]+\\1)*[\\s.!]*$|^(si|yes|ok|okay)\\s*,.*|^(continuar|continua|continue)\\b.*");
     /** "Ver proyectos en lista/cuadrícula": persistent layout preference, not content. */
     private static final Pattern VIEW_MODE = Pattern.compile("\\b(ver|mostrar|show|view|cambiar a)\\b.*\\b(lista|cuadricula|grid|list|tarjetas|cards|compacto|compact)\\b");
     /** "Ámbito: Global", "Modo: Medio": a control that shows its current value is a setting selector. */
@@ -32,7 +57,7 @@ public final class ActionPolicy {
         if (s.equals("+")) return Txt.t("acción de añadir","add action");
         if (VIEW_MODE.matcher(s).find()) return Txt.t("cambio de vista (preferencia de la app)","view change (app preference)");
         if (SELECTOR.matcher(s).matches() && !DATED.matcher(s).matches()) return Txt.t("selector de ajuste (etiqueta: valor)","setting selector (label: value)");
-        if (RISK.matcher(s).find() || RISK_EXTRA.matcher(s).find()) return Txt.t("acción sensible","sensitive action");
+        if (RISK.matcher(s).find() || RISK_EXTRA.matcher(s).find() || COMMIT.matcher(s).find() || ANSWER.matcher(s).matches()) return Txt.t("acción sensible","sensitive action");
         if (SENSITIVE_SETTING.matcher(s).find()) return Txt.t("ajuste sensible","sensitive setting");
         return null;
     }
@@ -68,6 +93,24 @@ public final class ActionPolicy {
     // ---------- contract shared with the archive validator (paths and sizes of an exported ZIP) ----------
     public static final int MAX_ROUTE_STEPS = 160;
     public static final int MAX_JSON_BYTES = 1000000;
+
+    /**
+     * A JSON file of the archive within {@link #MAX_JSON_BYTES}: without indentation when it is too large and then
+     * without the optional lists, in the order given; what was left out is written in "truncated". Null when not even that is enough.
+     */
+    static byte[] fitting(org.json.JSONObject full, String... optional) throws org.json.JSONException {
+        byte[] out = full.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (out.length > MAX_JSON_BYTES) out = full.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        List<String> left = new ArrayList<>();
+        for (String key : optional) {
+            if (out.length <= MAX_JSON_BYTES) break;
+            if (!full.has(key)) continue;
+            left.add(key);
+            full.put(key, new org.json.JSONArray()).put("truncated", String.join(", ", left) + " left out to respect " + MAX_JSON_BYTES + " bytes");
+            out = full.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return out.length <= MAX_JSON_BYTES ? out : null;
+    }
     private static final Pattern ENTRY = Pattern.compile("screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\\.(png|xml)|screen-[0-9]{4}\\.(png|xml)");
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+");
 
