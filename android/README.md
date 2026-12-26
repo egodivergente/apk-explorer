@@ -1,64 +1,38 @@
 # APK Explorer para Android
 
-Parte Android de [APK Explorer](../README.md): inspecciona tus apps desde el propio móvil
-con [Shizuku](https://shizuku.rikka.app/) y exporta las capturas en un ZIP para revisarlas,
-compartirlas o anotarlas con [NoteShot](https://github.com/egodivergente/noteshot-app).
-Todo es local: sin cuenta y sin servidores.
+La app Android de [APK Explorer](../README.md): captura las pantallas de tus apps desde el propio móvil con [Shizuku](https://shizuku.rikka.app/) y exporta un ZIP para revisarlas, compartirlas o anotarlas con [NoteShot](https://github.com/egodivergente/noteshot-app).
 
-**Requisitos:** Android 14 o superior (minSdk 34) y Shizuku en marcha.
+**Requisitos:** Android 14 o superior y Shizuku en marcha. La app te guía para instalarla e iniciarla. En español e inglés.
 
-## Funciones (0.5.2-preview)
+## Qué hace
 
-Resumen del código fuente actual (versionName `0.5.2-preview`, versionCode 8).
-Esta sección describe las funciones y sus límites. La verificación de cada compilación
-se documenta por separado.
+- **Capturar mientras navego:** tú te mueves por la app y pulsas **Capturar** en la notificación. APK Explorer no pulsa nada. Si la app no está delante o algo la tapa, no captura.
+- **Recorrido automático:** abre la app en una pantalla virtual y pulsa menús, pestañas y detalles por su cuenta, mientras tú sigues usando el móvil. Evita comprar, enviar, borrar y cambiar ajustes. Se detiene al llegar al límite que elijas (6, 12 o 20 capturas), cuando no quedan acciones seguras, tras 18 acciones seguidas sin pantallas nuevas, a los 8 minutos o a las 160 acciones.
+- **Resultados:** una galería por sesión y un historial con todas las sesiones guardadas.
+- **Comparar:** marca una sesión como referencia, repite el mismo recorrido tras actualizar la app y mira cada pantalla antes y después.
+- **Revisar y exportar:** eliges qué capturas salen, con aviso en las que pueden llevar datos personales. Los datos técnicos (textos de pantalla y recorrido) son opcionales.
+- **Borrar:** una sesión suelta desde su historial, o todo de una vez desde el menú.
 
-- **Solo observar** (acción principal de Explorar): tú navegas por la app en la
-  pantalla principal y Explorer no abre, reinicia ni pulsa nada. Requiere Shizuku.
-- **Capturas por notificación**: durante la observación, la notificación ofrece
-  **Capturar** y **Terminar**. Se rechaza la captura si la app no está en pantalla,
-  no está activa, otra app está delante o la tapa; el informe cuenta las capturas
-  pedidas y rechazadas. Una observación manual no tiene recorrido que repetir.
-- **Recorrido automático de pruebas**: sigue disponible como opción secundaria,
-  en pantalla virtual.
-- **Sesiones validadas**: cada ZIP guardado o importado pasa por un validador
-  (rutas, tamaños, paquete, estado y ruta repetible) antes de usarse.
-- **Historial**: **Sesiones guardadas** en Resultados y Comparar, para elegir la
-  sesión del después o una referencia.
-- **Revisión antes de exportar**: **Revisar y exportar** permite ver las capturas,
-  quitar las marcadas con posibles datos personales e incluir o no árboles y
-  recorrido (desactivable; pueden contener texto privado).
-- **Comparación**: **Ver antes y después** entre la referencia y otra sesión guardada.
-  Con capturas manuales no hay recorrido con el que alinear pantallas.
+## Qué debes saber
 
-### Advertencias
-
-- Las pruebas automáticas actúan sobre la app instalada y **comparten su sesión y
-  sus datos** (cuenta iniciada, ajustes, contenido). No se restauran datos ni
-  contenido remoto. La cobertura es parcial.
-- **Privacidad**: antes de guardar se pintan de negro los campos de texto, las
-  contraseñas y las ventanas ajenas que cubren la app. **El resto del contenido
-  visible y no editable no se enmascara**: imágenes y XML pueden contener nombres,
-  mensajes u otros datos tuyos o de terceros. La exportación no oculta ni difumina:
-  revisa siempre imágenes y XML antes de compartir.
-- **Temporales del motor**: el motor (shell vía Shizuku) escribe en
-  `/data/local/tmp/apk-explorer/` y los conserva para poder recuperar la última
-  sesión. Esa ruta es accesible por ADB y Shizuku. Esta documentación no afirma que
-  se borren.
-- **Sesiones anteriores**: se intenta importar `inspection.zip` y `baseline.zip`
-  sin borrar los originales. Si una sesión antigua no cumple los límites del nuevo
-  validador (por ejemplo, un `agent.json` de más de 1 MB), puede no aparecer en el
-  historial; el archivo original se conserva. Revisa el resultado antes de borrar nada.
-- Los resultados se guardan en el dispositivo. La app declara `allowBackup=false`,
-  pero algunos fabricantes pueden permitir la transferencia directa de datos entre
-  dispositivos. No se ha configurado una exclusión explícita de esa transferencia.
-- Las medidas anteriores reducen riesgos, pero **no garantizan seguridad ni
-  privacidad totales**.
+- El recorrido automático usa la app instalada, **con tu sesión y tus datos**, y la abre desde el principio: guarda antes lo que tengas a medias. Ninguna regla es perfecta: si dentro hay algo importante, usa una cuenta de prueba.
+- Reconoce los botones delicados por su texto, en español e inglés. En una app en otro idioma, usa **Capturar mientras navego**.
+- No llega a todo. Los juegos, los lienzos propios, los gestos especiales y lo que depende de un servidor pueden quedar fuera.
+- Antes de guardar tapa de negro los campos de texto, las contraseñas y las ventanas de otras apps. **El resto de lo que se ve no se oculta**: revisa las imágenes antes de compartirlas.
+- Mientras hay una sesión en marcha, el motor trabaja en `/data/local/tmp/apk-explorer/`, una carpeta a la que llegan ADB y Shizuku. La última sesión se queda ahí para poder recuperarla y se elimina al borrarla en la app, o en cuanto se vuelva a conectar Shizuku.
+- La app no tiene permiso de Internet y queda fuera de las copias de seguridad y de la transferencia a otro móvil.
 
 ## Compilar
 
+JDK 17 y Android SDK 36. Java, sin más dependencias que Shizuku.
+
 ```
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew ciReleaseApk
 ```
 
-JDK 17 y Android SDK 35. La APK de la última [release](https://github.com/egodivergente/apk-explorer/releases) se firma con la clave de egodivergente.
+| Tarea | Qué hace |
+|---|---|
+| `ciReleaseApk` | Pruebas unitarias, lint y APK compactada con R8, sin firmar. |
+| `ciRelease` | Pruebas unitarias, lint y el paquete AAB para Google Play, sin firmar. |
+
+La ficha de Google Play y sus declaraciones están en [`fastlane/`](fastlane/metadata/android) y [`docs/google-play.md`](docs/google-play.md).

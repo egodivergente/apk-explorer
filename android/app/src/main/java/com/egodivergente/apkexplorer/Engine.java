@@ -41,12 +41,16 @@ import org.xmlpull.v1.XmlSerializer;
  */
 public final class Engine implements Runnable {
     public volatile boolean running=true, stop=false;
-    public volatile String status="Preparando pantalla virtual…";
+    public volatile String status=Txt.t("Preparando pantalla virtual…","Preparing the virtual display…");
     static final int W=720, H=1600;
     static final long CAPTURE_WAIT_MS=6000, CAPTURE_ANSWER_MS=20000;
     static final long SESSION_MS=8*60*1000L, SETTLE_MAX_MS=7000, SETTLE_LOADING_MS=6500;
-    static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS;
+    static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
     static final long DISK_LIMIT=60L*1024*1024;
+    static final String ROOT="/data/local/tmp/apk-explorer";
+    /** Internal markers, never shown as they are. */
+    private static final String NO_WINDOWS="\u0000no-windows", ON_TOP="\u0000on-top:";
+    private static final String REFUSED_ES="No capturada: ", REFUSED_EN="Not captured: ";
 
     private final Context context;
     private final String pkg;
@@ -85,7 +89,11 @@ public final class Engine implements Runnable {
         List<Candidate> cands=new ArrayList<>();
         List<ActionPolicy.Win> wins=new ArrayList<>();
         ScreenSignature sig; int[] thumb; long[] hash; Bitmap bitmap; String xml="", foreignPkg="", title="", section="", block="";
-        boolean owned; int windows, w=W, h=H; String heading=""; StabilityTracker.Verdict verdict;
+        boolean owned,looseTitle; int windows, w=W, h=H; String heading=""; StabilityTracker.Verdict verdict;
+    }
+    /** The session reached DISK_LIMIT: nothing else can be captured. */
+    private static final class DiskFull extends IOException {
+        DiskFull(){super(Txt.t("Límite de espacio de capturas alcanzado","The space limit for captures was reached"));}
     }
     private static final class CaptureRequest {
         final long at=System.currentTimeMillis();
@@ -97,19 +105,19 @@ public final class Engine implements Runnable {
     public Engine(Context ctx,String packageName,int max){this(ctx,packageName,max,false);}
     public Engine(Context ctx,String packageName,int max,boolean resumeSession){
         context=ctx;pkg=packageName;limit=max;resume=resumeSession;
-        dir=new File("/data/local/tmp/apk-explorer/"+packageName+"/session");
+        dir=new File(ROOT+"/"+packageName+"/"+folder("explore"));
         sessionId="explore-"+System.currentTimeMillis();
     }
     private Engine(Context ctx,String packageName,int max,String id,boolean observeOnly){
         context=ctx;pkg=packageName;limit=max;resume=false;observe=observeOnly;sessionId=id;
-        dir=new File("/data/local/tmp/apk-explorer/"+packageName+"/observe");
-        status="Preparando observación…";
+        dir=new File(ROOT+"/"+packageName+"/"+folder("observe"));
+        status=Txt.t("Preparando observación…","Preparing to observe…");
     }
     /** Manual observation of the physical display: nothing is opened, restarted or pressed. */
     public static Engine observe(Context ctx,String packageName,int max){return new Engine(ctx,packageName,max,"observe-"+System.currentTimeMillis(),true);}
     public Engine(Context ctx,String packageName,int max,String plan)throws Exception {
         context=ctx;pkg=packageName;limit=max;resume=false;
-        dir=new File("/data/local/tmp/apk-explorer/"+packageName+"/replay");
+        dir=new File(ROOT+"/"+packageName+"/"+folder("replay"));
         sessionId="replay-"+System.currentTimeMillis();
         try{replay=ActionPolicy.parsePlan(plan,pkg);}catch(IllegalArgumentException e){throw new IOException(e.getMessage());}
     }
@@ -127,21 +135,66 @@ public final class Engine implements Runnable {
     /** Package name of an interrupted session that can be resumed, or "". */
     public static String resumable(String packageName){
         try{
-            File f=new File("/data/local/tmp/apk-explorer/"+packageName+"/session/session.json");
+            File f=new File(ROOT+"/"+packageName+"/session/session.json");
             if(!f.exists())return "";
             JSONObject o=new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8));
             if(o.optBoolean("complete"))return "";
             ExplorationModel m=ExplorationModel.fromJson(o.getJSONObject("model"));
-            return m.capturedCount()+" capturas · "+m.pendingCount()+" acciones pendientes";
+            return Txt.captures(m.capturedCount())+" · "+Txt.actions(m.pendingCount())+(m.pendingCount()==1?Txt.t(" pendiente"," pending"):Txt.t(" pendientes"," pending"));
         }catch(Exception e){return "";}
     }
     /** Package of the most recent unfinished session on disk, or "". */
     public static String lastResumablePackage(){
-        File root=new File("/data/local/tmp/apk-explorer");File[] pkgs=root.listFiles();
+        File[] pkgs=new File(ROOT).listFiles();
         if(pkgs==null)return "";
         String best="";long time=0;
         for(File p:pkgs){File s=new File(p,"session/session.json");if(s.exists()&&s.lastModified()>time&&!resumable(p.getName()).isEmpty()){time=s.lastModified();best=p.getName();}}
         return best;
+    }
+
+    static String refused(String why){return Txt.t(REFUSED_ES,REFUSED_EN)+why;}
+    static boolean isRefusal(String answer){return answer!=null&&(answer.startsWith(REFUSED_ES)||answer.startsWith(REFUSED_EN));}
+
+    /** Removes every working copy the engine keeps in Shizuku's folder. True when nothing is left. */
+    static boolean clearAll(){File root=new File(ROOT);deleteTree(root);return !root.exists();}
+    /**
+     * Removes the working copy of a session the person deleted. The copy in use belongs to the latest session of each kind;
+     * the ones set aside are older and nothing reads them, so they go in any case.
+     */
+    static boolean forget(File root,String packageName,String mode,boolean latest){
+        if(!ActionPolicy.validPackage(packageName))return false;
+        String folder=folder(mode);File parent=new File(root,packageName);
+        File[] copies=parent.listFiles((dir,name)->name.matches(folder+"-\\d+")||latest&&name.equals(folder));
+        boolean clean=true;
+        if(copies!=null)for(File f:copies){deleteTree(f);clean&=!f.exists();}
+        String[] left=parent.list();if(left!=null&&left.length==0)parent.delete();
+        return clean;
+    }
+    private static String folder(String mode){return mode.equals("observe")?"observe":mode.equals("replay")?"replay":"session";}
+    boolean belongsTo(String packageName,String mode){return pkg.equals(packageName)&&mode().equals(mode);}
+    private static void deleteTree(File f){
+        if(!java.nio.file.Files.isSymbolicLink(f.toPath())){File[] kids=f.listFiles();if(kids!=null)for(File k:kids)deleteTree(k);}
+        f.delete();
+    }
+
+    /** Name people know an app by; its package when Android does not tell. */
+    private String appName(String packageName){
+        if(NO_WINDOWS.equals(packageName))return Txt.t("ninguna ventana","no window");
+        try{
+            android.content.pm.PackageManager pm=context.getPackageManager();
+            String name=String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(packageName,0))).trim();
+            return name.isEmpty()?packageName:name;
+        }catch(Exception e){return packageName;}
+    }
+    /** Messages of our own checks are already written for people; anything else is an internal failure. */
+    private static String human(Throwable e){
+        String m=e.getMessage();
+        if(m!=null&&!m.trim().isEmpty()&&(e instanceof IOException||e instanceof IllegalArgumentException||e instanceof IllegalStateException))return m;
+        return Txt.t("fallo inesperado del motor","unexpected engine failure")+" ("+e.getClass().getSimpleName()+")";
+    }
+    private static String firstLine(String s){
+        for(String line:s.split("\\R"))if(!line.trim().isEmpty())return line.trim().length()>160?line.trim().substring(0,160)+"…":line.trim();
+        return Txt.t("sin detalle","no details");
     }
 
     // ---------- device plumbing ----------
@@ -149,17 +202,20 @@ public final class Engine implements Runnable {
         return new JSONObject().put("label",ActionPolicy.identity(n.label)).put("resource_id",n.resId==null?"":n.resId).put("class",n.cls).put("kind","click");
     }
     private static boolean matches(UiNode n,JSONObject s)throws Exception {
-        return ActionPolicy.identity(n.label).equals(s.getString("label")) && (n.resId==null?"":n.resId).equals(s.getString("resource_id")) && n.cls.equals(s.getString("class"));
+        return ActionPolicy.identity(n.label).equals(s.getString("label")) && sameKind(n,s);
+    }
+    private static boolean sameKind(UiNode n,JSONObject s)throws Exception {
+        return (n.resId==null?"":n.resId).equals(s.getString("resource_id")) && n.cls.equals(s.getString("class"));
     }
     private static String shell(String... args) throws Exception {
         Process p=new ProcessBuilder(args).redirectErrorStream(true).start();
         ByteArrayOutputStream output=new ByteArrayOutputStream();
         Thread reader=new Thread(()->{try{p.getInputStream().transferTo(output);}catch(IOException ignored){} });
         reader.start();
-        if(!p.waitFor(8,java.util.concurrent.TimeUnit.SECONDS)){p.destroyForcibly();throw new IOException("Tiempo de espera agotado");}
+        if(!p.waitFor(8,java.util.concurrent.TimeUnit.SECONDS)){p.destroyForcibly();throw new IOException(Txt.t("Android tardó demasiado en responder","Android took too long to answer"));}
         reader.join(2000);
         String s=output.toString("UTF-8");
-        if(p.exitValue()!=0 || s.contains("Error:") || s.contains("Exception")) throw new IOException(s);
+        if(p.exitValue()!=0 || s.contains("Error:") || s.contains("Exception")) throw new IOException(Txt.t("Android rechazó una orden: ","Android refused a command: ")+firstLine(s));
         return s;
     }
     // System-only flags isolate focus and keyguard on this shell-owned display.
@@ -177,7 +233,7 @@ public final class Engine implements Runnable {
         // Own content, destroy activities on release and own focus.
         int flags=1|2|8|(1<<6)|(1<<8)|(1<<10)|(1<<11)|(1<<12)|(1<<13)|(1<<14)|(1<<15);
         display=createTrustedDisplay(shellContext.getSystemService(DisplayManager.class),reader.getSurface(),flags);
-        if(display==null || (displayId=display.getDisplay().getDisplayId())<=0) throw new IOException("No se pudo crear una pantalla virtual");
+        if(display==null || (displayId=display.getDisplay().getDisplayId())<=0) throw new IOException(Txt.t("No se pudo crear una pantalla virtual","A virtual display could not be created"));
         IBinder binder=(IBinder)Class.forName("android.os.ServiceManager").getMethod("getService",String.class).invoke(null,"window");
         Object wm=Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface",IBinder.class).invoke(null,binder);
         Class.forName("android.view.IWindowManager").getMethod("setDisplayImePolicy",int.class,int.class).invoke(wm,displayId,0);
@@ -191,7 +247,7 @@ public final class Engine implements Runnable {
         ui.setServiceInfo(info);
         guard();
         String activity=shell("cmd","package","resolve-activity","--brief","--user","0",pkg);
-        component=Arrays.stream(activity.split("\\R")).filter(s->s.matches("[\\w.]+/[\\w.$]+" )).findFirst().orElseThrow(()->new IOException("App sin actividad de inicio"));
+        component=Arrays.stream(activity.split("\\R")).filter(s->s.matches("[\\w.]+/[\\w.$]+" )).findFirst().orElseThrow(()->new IOException(Txt.t("App sin actividad de inicio","This app has no launcher screen")));
         launch(true);
         report.put("display_id",displayId).put("ime_policy","local").put("force_stop",false);
     }
@@ -205,7 +261,7 @@ public final class Engine implements Runnable {
     private void openObserve() throws Exception {
         thread=new HandlerThread("explorer-observe");thread.start();
         android.view.Display physical=context.getSystemService(DisplayManager.class).getDisplay(0);
-        if(physical==null)throw new IOException("Pantalla principal no disponible");
+        if(physical==null)throw new IOException(Txt.t("Pantalla principal no disponible","The main display is not available"));
         android.graphics.Point size=new android.graphics.Point();physical.getRealSize(size);
         screenW=size.x;screenH=size.y;displayId=0;
         Class<?> connection=Class.forName("android.app.IUiAutomationConnection");
@@ -219,50 +275,52 @@ public final class Engine implements Runnable {
         report.put("display_id",0).put("display_created",false).put("force_stop",false).put("app_launched",false).put("inputs_sent",0);
     }
     private void guard() throws Exception {
-        if(observe) throw new IllegalStateException("La observación no actúa sobre la app");
-        if(displayId<=0 || display==null || !display.getDisplay().isValid()) throw new IOException("Pantalla virtual no disponible");
+        if(observe) throw new IllegalStateException(Txt.t("La observación no actúa sobre la app","Observing never acts on the app"));
+        if(displayId<=0 || display==null || !display.getDisplay().isValid()) throw new IOException(Txt.t("Pantalla virtual no disponible","The virtual display is not available"));
         List<AccessibilityWindowInfo> physical=ui.getWindowsOnAllDisplays().get(0);
-        if(physical==null) throw new IOException("No se pudo comprobar la pantalla principal");
+        if(physical==null) throw new IOException(Txt.t("No se pudo comprobar la pantalla principal","The main display could not be checked"));
         for(AccessibilityWindowInfo w:physical){
+            // A floating bubble or edge handle of the audited app is not the app being used.
+            if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
             AccessibilityNodeInfo root=w.getRoot();
-            if(root!=null && pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName())) throw new IOException("La app objetivo está en tu pantalla principal. Usa otra app.");
+            if(root!=null && pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName())) throw new IOException(appName(pkg)+Txt.t(" está abierta en tu pantalla principal. Cambia a otra app y vuelve a probar."," is open on your main screen. Switch to another app and try again."));
         }
     }
     /** A hung shell command must not abort the audit: report it and let the caller recover. */
     private boolean tryBack(){try{back();return true;}catch(Exception e){return false;}}
     private boolean tryLaunchFresh(){
         try{launch(true);return true;}catch(Exception e){
-            model.error("No se pudo reiniciar la app: "+e.getMessage(),model.current);resultReason="no se pudo reiniciar la app";return false;}
+            resultReason=Txt.t("no se pudo reiniciar la app","the app could not be restarted");model.error(resultReason+": "+human(e),model.current);return false;}
     }
     private void back() throws Exception {
         guard();
         String foreign=foreignTop();
-        if(foreign!=null)throw new IOException("No se envía «Atrás»: arriba está "+foreign);
+        if(foreign!=null)throw new IOException(Txt.t("No se envía «Atrás»: delante está ","Back is not sent, this is in front: ")+appName(foreign));
         shell("input","-d",String.valueOf(displayId),"keyevent","KEYCODE_BACK");
     }
     /** Null when the top window of the virtual display belongs to the audited app; else what is on top. */
     private String foreignTop() throws Exception {
         ui.clearCache();
         List<AccessibilityWindowInfo> windows=ui.getWindowsOnAllDisplays().get(displayId);
-        if(windows==null||windows.isEmpty())return "sin ventanas";
+        if(windows==null||windows.isEmpty())return NO_WINDOWS;
         AccessibilityWindowInfo top=null;
         for(AccessibilityWindowInfo w:windows){
             boolean counts=w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION||w.getType()==AccessibilityWindowInfo.TYPE_SYSTEM;
             if(counts&&(top==null||w.getLayer()>top.getLayer()))top=w;
         }
-        if(top==null)return "sin ventanas";
+        if(top==null)return NO_WINDOWS;
         AccessibilityNodeInfo root=top.getRoot();
         String p=root==null||root.getPackageName()==null?"":root.getPackageName().toString();
-        return pkg.equals(p)?null:(p.isEmpty()?"ventana sin paquete":p);
+        return pkg.equals(p)?null:(p.isEmpty()?Txt.t("ventana sin nombre","unnamed window"):p);
     }
     /** Right before a click: the live node must still be the chosen, allowed control of an active window of the app. */
     private String revalidate(Obs obs,int index) throws Exception {
-        if(stop)return "detenido";
+        if(stop)return Txt.t("detenido","stopped");
         guard();
         String foreign=foreignTop();
-        if(foreign!=null)return "arriba está "+foreign;
+        if(foreign!=null)return ON_TOP+foreign;
         AccessibilityNodeInfo live=obs.topLive.get(index);
-        if(!live.refresh())return "el control desapareció";
+        if(!live.refresh())return Txt.t("el control desapareció","the control is gone");
         AccessibilityWindowInfo w=live.getWindow();
         boolean active=w!=null&&w.getDisplayId()==displayId&&(w.isActive()||w.isFocused()||isTopmost(w));
         String p=live.getPackageName()==null?"":live.getPackageName().toString();
@@ -329,7 +387,7 @@ public final class Engine implements Runnable {
         if(!observe)guard();
         List<AccessibilityWindowInfo> windows=ui.getWindowsOnAllDisplays().get(displayId);
         Obs o=new Obs();o.w=screenW;o.h=screenH;
-        if(windows==null || windows.isEmpty()){o.owned=false;o.foreignPkg="sin ventanas";o.block="no hay ventanas en pantalla";return o;}
+        if(windows==null || windows.isEmpty()){o.owned=false;o.foreignPkg=NO_WINDOWS;o.block=Txt.t("no hay ventanas en pantalla","there are no windows on screen");return o;}
         List<AccessibilityWindowInfo> ordered=new ArrayList<>(windows);
         ordered.sort((a,b)->Integer.compare(b.getLayer(),a.getLayer()));
         StringWriter out=new StringWriter();XmlSerializer xml=Xml.newSerializer();xml.setOutput(out);
@@ -348,17 +406,17 @@ public final class Engine implements Runnable {
         o.xml=out.toString();
         if(observe){
             String why=ActionPolicy.observeBlock(o.wins,pkg);
-            o.block=why==null?"":why;
+            o.block=why==null?"":named(why,o.wins);
             o.owned=why==null;
             // Nothing of another app is ever photographed: no screenshot unless the audited app is the active top app.
             if(!o.owned)return o;
         }else o.owned=o.windows>0&&o.foreignPkg.isEmpty();
-        Bitmap shot=ui.takeScreenshot();if(shot==null)throw new IOException("Captura de pantalla no disponible");
+        Bitmap shot=ui.takeScreenshot();if(shot==null)throw new IOException(Txt.t("Captura de pantalla no disponible","The screenshot is not available"));
         if(observe){
             // Something may have appeared between the window check and the screenshot: look again and drop the frame if anything moved.
             List<ActionPolicy.Win> after=currentWindows();
             if(!ActionPolicy.sameLayout(o.wins,after)||ActionPolicy.observeBlock(after,pkg)!=null){
-                shot.recycle();o.owned=false;o.block="la pantalla cambió durante la captura";return o;
+                shot.recycle();o.owned=false;o.block=Txt.t("la pantalla cambió durante la captura","the screen changed during the capture");return o;
             }
         }
         o.bitmap=masked(shot,o);
@@ -372,6 +430,11 @@ public final class Engine implements Runnable {
         o.title=titleWithVariant(o);
         o.section=sectionOf(o);
         return o;
+    }
+    /** "otra app está delante (com.android.chrome)" reads better as "(Chrome)". */
+    private String named(String why,List<ActionPolicy.Win> wins){
+        for(ActionPolicy.Win w:wins)if(!w.pkg.isEmpty()&&(why.contains("("+w.pkg+")")||why.endsWith(" "+w.pkg)))return why.replace(w.pkg,appName(w.pkg));
+        return why;
     }
     private static ActionPolicy.Win winOf(AccessibilityWindowInfo w,String rootPackage){
         Rect wb=new Rect();w.getBoundsInScreen(wb);
@@ -396,7 +459,7 @@ public final class Engine implements Runnable {
         rects.addAll(ActionPolicy.foreignOverlays(o.wins,pkg));
         if(rects.isEmpty())return shot;
         Bitmap copy=shot.copy(Bitmap.Config.ARGB_8888,true);
-        if(copy==null)throw new IllegalStateException("No se pudo enmascarar la captura");
+        if(copy==null)throw new IllegalStateException(Txt.t("No se pudo enmascarar la captura","The capture could not be masked"));
         if(copy!=shot)shot.recycle();
         Canvas canvas=new Canvas(copy);Paint paint=new Paint();paint.setColor(Color.BLACK);
         for(int[] r:rects)canvas.drawRect(r[0],r[1],r[2],r[3],paint);
@@ -412,8 +475,9 @@ public final class Engine implements Runnable {
             if(best==null||n.height()>best.height())best=n;
         }
         if(best!=null)return best.text.trim();
+        o.looseTitle=true;
         for(UiNode n:o.top)if(!n.clickable&&!n.inClickable&&n.visible&&!n.text.isEmpty()&&n.text.length()<=40)return n.text.trim();
-        return "pantalla";
+        return ExplorationModel.untitled();
     }
     /** Heading plus the selected filter/tab, so captures of one screen in different states get distinct names. */
     private static String titleWithVariant(Obs o){
@@ -446,9 +510,10 @@ public final class Engine implements Runnable {
         }
         double ms=System.currentTimeMillis()-start;settleTotal+=ms;settleCount++;settleMax=Math.max(settleMax,ms);
         if(o.verdict==StabilityTracker.Verdict.TIMEOUT_LOADING||o.verdict==StabilityTracker.Verdict.TIMEOUT_UNSTABLE)
-            model.warn("La pantalla no se estabilizó ("+o.verdict+") tras "+(int)ms+" ms; se usa el último estado visto",model.current);
+            model.warn(unsettled(o,ms),model.current);
         return o;
     }
+    private static String unsettled(Obs o,double ms){return Txt.t("La pantalla no se estabilizó (","The screen did not settle (")+o.verdict+Txt.t(") tras ",") after ")+(int)ms+Txt.t(" ms; se usa el último estado visto"," ms; the last state seen is used");}
     /** Like settle(), but tolerates a cold start: waits up to 9 s for a window of the audited app to appear. */
     private Obs settleApp(long minMs) throws Exception {
         Obs o=settle(minMs);
@@ -474,8 +539,8 @@ public final class Engine implements Runnable {
 
     // ---------- storage ----------
     private void write(String name,byte[] bytes)throws IOException{
-        File f=new File(dir,name);File parent=f.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("No se pudo crear "+parent);
-        if(diskBytes+bytes.length>DISK_LIMIT)throw new IOException("Límite de espacio de capturas alcanzado");
+        File f=new File(dir,name);File parent=f.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+parent);
+        if(diskBytes+bytes.length>DISK_LIMIT)throw new DiskFull();
         try(FileOutputStream out=new FileOutputStream(f)){out.write(bytes);}
         diskBytes+=bytes.length;
     }
@@ -493,22 +558,24 @@ public final class Engine implements Runnable {
                 .put("component",component);
             File tmp=new File(dir,"session.tmp");
             try(FileOutputStream out=new FileOutputStream(tmp)){out.write(o.toString().getBytes(StandardCharsets.UTF_8));}
-            if(!tmp.renameTo(new File(dir,"session.json")))throw new IOException("rename");
-        }catch(Exception e){model.warn("No se pudo guardar la sesión: "+e.getMessage(),model.current);}
+            if(!tmp.renameTo(new File(dir,"session.json")))throw new IOException(Txt.t("no se pudo sustituir el archivo","the file could not be replaced"));
+        }catch(Exception e){model.warn(Txt.t("No se pudo guardar la sesión: ","The session could not be saved: ")+human(e),model.current);}
     }
     private void prepareFresh()throws IOException{
-        if(!dir.exists()){if(!dir.mkdirs())throw new IOException("No se pudo crear "+dir);return;}
+        if(!dir.exists()){if(!dir.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+dir);return;}
         String[] existing=dir.list();
         if(existing!=null&&existing.length>0){
-            // Never delete earlier audits: move them aside.
+            // The session being replaced is set aside, never deleted; copies older than that one are not kept.
+            File[] older=dir.getParentFile().listFiles((parent,name)->name.matches(java.util.regex.Pattern.quote(dir.getName())+"-\\d+"));
             File aside=new File(dir.getParentFile(),dir.getName()+"-"+System.currentTimeMillis());
-            if(!dir.renameTo(aside))throw new IOException("No se pudo archivar la sesión anterior");
-            if(!dir.mkdirs())throw new IOException("No se pudo crear "+dir);
+            if(!dir.renameTo(aside))throw new IOException(Txt.t("No se pudo apartar la sesión anterior","The previous session could not be set aside"));
+            if(older!=null)for(File f:older)deleteTree(f);
+            if(!dir.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+dir);
         }
     }
     private void loadSession()throws Exception{
         File f=new File(dir,"session.json");
-        if(!f.exists())throw new IOException("No hay sesión que reanudar para "+pkg);
+        if(!f.exists())throw new IOException(Txt.t("No hay sesión que reanudar para ","There is no session to resume for ")+appName(pkg));
         JSONObject o=new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8));
         model=ExplorationModel.fromJson(o.getJSONObject("model"));
         route=o.optJSONArray("route")==null?new JSONArray():o.getJSONArray("route");
@@ -531,7 +598,7 @@ public final class Engine implements Runnable {
             report.put("package",pkg).put("coverage_complete",false).put("mode",mode())
                 .put("display_mode",observe?"physical_display_observation":"native_virtual_display")
                 .put("session_id",sessionId).put("schema",2).put("replay",replay!=null).put("started_at",startedAt)
-                .put("engine","0.5.0")
+                .put("engine",BuildConfig.VERSION_NAME).put("text_language",Txt.t("es","en"))
                 .put("environment",new JSONObject().put("density_dpi",observe?context.getResources().getConfiguration().densityDpi:320)
                     .put("sdk",android.os.Build.VERSION.SDK_INT).put("model",android.os.Build.MODEL)
                     .put("locale",Locale.getDefault().toLanguageTag())
@@ -539,18 +606,18 @@ public final class Engine implements Runnable {
                     .put("font_scale",shell("settings","get","system","font_scale").trim()))
                 .put("state_reset",false);
             android.content.pm.PackageInfo packageInfo;
-            try{packageInfo=context.getPackageManager().getPackageInfo(pkg,0);}catch(android.content.pm.PackageManager.NameNotFoundException e){throw new IOException("App no instalada: "+pkg);}
+            try{packageInfo=context.getPackageManager().getPackageInfo(pkg,0);}catch(android.content.pm.PackageManager.NameNotFoundException e){throw new IOException(Txt.t("App no instalada: ","App not installed: ")+pkg);}
             report.put("app_version",packageInfo.versionName).put("app_version_code",packageInfo.getLongVersionCode());
             if(replay==null&&resume)loadSession();else prepareFresh();
             if(observe)openObserve();else open();
             report.getJSONObject("environment").put("width",screenW).put("height",screenH);
             state="running";
             result=observe?runObserve():replay!=null?runReplay():runExplore();
-        } catch(Throwable e){result="error";Throwable cause=e;while(cause instanceof java.lang.reflect.InvocationTargetException&&cause.getCause()!=null)cause=cause.getCause();try{report.put("error",cause.toString());}catch(Exception ignored){} }
+        } catch(Throwable e){result="error";Throwable cause=e;while(cause instanceof java.lang.reflect.InvocationTargetException&&cause.getCause()!=null)cause=cause.getCause();try{report.put("error",human(cause)).put("error_detail",cause.toString());}catch(Exception ignored){} }
         finally {
             try{if(ui!=null)UiAutomation.class.getMethod("disconnect").invoke(ui);}catch(Exception ignored){}
             // Observe mode never owns a display, so it never releases one.
-            try{if(display!=null){display.release();report.put("display_released",true);}}catch(Exception e){result="error";try{report.put("cleanup_error",e.toString());}catch(Exception ignored){}}
+            try{if(display!=null){display.release();report.put("display_released",true);}}catch(Exception e){result="error";try{report.put("cleanup_error",Txt.t("no se pudo cerrar la pantalla virtual","the virtual display could not be closed")).put("error_detail",e.toString());}catch(Exception ignored){}}
             if(reader!=null)reader.close();if(thread!=null)thread.quitSafely();
             try{
                 if(stop&&!observe&&!result.equals("error"))result="stopped";
@@ -559,7 +626,7 @@ public final class Engine implements Runnable {
                 report.put("terminal_reason",AuditReport.terminalReason(result,resultReason));
                 if(replay==null&&!observe)save(result.equals("finished_complete"));
             }catch(Exception ignored){}
-            failPendingCapture("No capturada: la observación terminó");
+            failPendingCapture(refused(Txt.t("la observación terminó","observing has ended")));
             shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?0:replay!=null?route.length():model.actionsDone;
             status=finalStatus(result);
             running=false;
@@ -567,13 +634,28 @@ public final class Engine implements Runnable {
         }
     }
     private String finalStatus(String result){
-        if(result.equals("error"))return "Error: "+report.optString("error",report.optString("cleanup_error"));
-        if(replay!=null)return (result.equals("replay_complete")?"Recorrido repetido":"Recorrido incompleto")+" · "+replayStates.size()+" capturas · cobertura parcial";
-        return "Terminado · "+model.capturedCount()+" capturas únicas · "+AuditReport.terminalReason(result,resultReason)+" · cobertura parcial";
+        if(result.equals("error"))return report.optString("error",report.optString("cleanup_error"));
+        if(replay!=null)return (result.equals("replay_complete")?Txt.t("Recorrido repetido","Run repeated"):Txt.t("Recorrido incompleto","Run incomplete"))+" · "+Txt.captures(replayStates.size())+(result.equals("replay_complete")?"":" · "+AuditReport.terminalReason(result,resultReason));
+        String why=AuditReport.shownReason(result,resultReason);
+        return Txt.t("Terminado","Finished")+" · "+Txt.captures(model.capturedCount())+(why.isEmpty()?"":" · "+why);
     }
+    /**
+     * A control of the audited app opened another one. Nothing is pressed there: the audited app is started again on top,
+     * that control is not tried twice and it stays out of the route, so repeating the run does not leave the app either.
+     */
+    private boolean returnFrom(String who){
+        boolean opener=model.externalExit(appName(who));
+        int last=route.length()-1;
+        if(opener&&last>=0&&"click".equals(route.optJSONObject(last).optString("kind")))route.remove(last);
+        if(!tryLaunchFresh())return false;
+        route.put(restartStep());
+        return true;
+    }
+    private static JSONObject restartStep(){try{return new JSONObject().put("kind","restart");}catch(org.json.JSONException e){throw new IllegalStateException(e);}}
     private void stopAtForeign(String who){
-        model.externalExit(who);
-        resultReason="la app abrió otra app ("+who+"); no se envía «Atrás» a una app ajena";
+        String name=appName(who);
+        model.externalExit(name);
+        resultReason=Txt.t("la app abrió otra (","the app opened another one (")+name+Txt.t("), que no se toca","), which is left alone");
     }
 
     private String runExplore()throws Exception{
@@ -584,35 +666,44 @@ public final class Engine implements Runnable {
         Thread.sleep(1200);
         if(resume&&!model.screens.isEmpty()){
             launch(true);Thread.sleep(800);
-            ExplorationModel.Decision d=ExplorationModel.Decision.of(ExplorationModel.Decision.Type.RESTART,"reanudar");
+            ExplorationModel.Decision d=ExplorationModel.Decision.of(ExplorationModel.Decision.Type.RESTART,Txt.t("reanudar","resume"));
             model.performed(d);route.put(new JSONObject().put("kind","restart"));
         }
         Obs obs=settleApp(800);
-        int recoveries=0;
+        int recoveries=0,exits=0;
         loop:
         while(!stop&&System.currentTimeMillis()<deadline){
-            if(model.actionsDone-actionsAtStart>=MAX_ACTIONS){resultReason="límite de "+MAX_ACTIONS+" acciones";break;}
+            if(model.actionsDone-actionsAtStart>=MAX_ACTIONS){resultReason=Txt.t("límite de acciones (","action limit (")+MAX_ACTIONS+")";break;}
             if(!obs.owned){
-                if(!obs.foreignPkg.isEmpty()&&!obs.foreignPkg.equals("sin ventanas")){result="external_boundary";stopAtForeign(obs.foreignPkg);break;}
-                if(++recoveries>8){result="external_boundary";resultReason="la app se cierra de forma repetida";break;}
-                model.externalExit("sin ventana");
+                if(!obs.foreignPkg.isEmpty()&&!obs.foreignPkg.equals(NO_WINDOWS)){
+                    String who=obs.foreignPkg;
+                    // Another app before the first tap, or one that comes back every time, is not something a control did.
+                    if(model.actionsDone==actionsAtStart||++exits>MAX_EXITS){result="external_boundary";stopAtForeign(who);break;}
+                    if(!returnFrom(who))break;
+                    if(obs.bitmap!=null&&!obs.bitmap.isRecycled())obs.bitmap.recycle();
+                    obs=settleApp(1500);
+                    if(!obs.owned){result="external_boundary";stopAtForeign(who);break;}
+                    continue;
+                }
+                if(++recoveries>8){result="external_boundary";resultReason=Txt.t("la app se cierra una y otra vez","the app keeps closing");break;}
+                model.externalExit(Txt.t("sin ventana","no window"));
                 if(!tryLaunchFresh())break;
                 route.put(new JSONObject().put("kind","restart"));obs=settleApp(1500);
-                if(!obs.owned){result="external_boundary";resultReason="no se pudo volver a la app";break;}
+                if(!obs.owned){result="external_boundary";resultReason=Txt.t("no se pudo volver a la app","the app could not be reopened");break;}
                 continue;
             }
-            ExplorationModel.Seen seen=model.observe(obs.sig,obs.hash,obs.cands,obs.title,obs.heading,obs.section);
+            ExplorationModel.Seen seen=model.observe(obs.sig,obs.hash,obs.cands,obs.title,obs.looseTitle,obs.heading,obs.section);
             if(seen.isNew){
-                try{capture(obs,seen.screen);}catch(IOException e){model.error("Captura no guardada: "+e.getMessage(),seen.screen.id);resultReason=e.getMessage();break;}
+                try{capture(obs,seen.screen);}catch(IOException e){model.error(Txt.t("Captura no guardada: ","Capture not saved: ")+human(e),seen.screen.id);resultReason=human(e);break;}
             }
             save(false);
             shownCaptures=model.capturedCount();shownActions=model.actionsDone;
-            status="Explorando · "+model.capturedCount()+" capturas · "+model.actionsDone+" acciones";
-            if(model.capturedCount()>=ceiling){resultReason="límite de capturas ("+limit+")";break;}
+            status=Txt.t("Explorando","Exploring")+" · "+Txt.captures(model.capturedCount())+" · "+Txt.actions(model.actionsDone);
+            if(model.capturedCount()>=ceiling){resultReason=Txt.t("límite de capturas (","capture limit (")+limit+")";break;}
             ExplorationModel.Decision d=model.next(obs.cands);
             if(d.type==ExplorationModel.Decision.Type.STOP){
                 resultReason=d.reason;
-                result=d.reason.equals("completo")?"finished_complete":"finished_partial";
+                result=d.reason.equals(ExplorationModel.COMPLETE)?"finished_complete":"finished_partial";
                 break;
             }
             if(stop)break;
@@ -621,21 +712,21 @@ public final class Engine implements Runnable {
                 case CLICK:{
                     String changed=revalidate(obs,d.cand.nodeIndex);
                     if(stop)break loop;
-                    if(changed!=null&&changed.startsWith("arriba está ")){result="external_boundary";stopAtForeign(changed.substring(12));break loop;}
+                    if(changed!=null&&changed.startsWith(ON_TOP)){obs.owned=false;obs.foreignPkg=changed.substring(ON_TOP.length());continue;}
                     UiNode u=obs.top.get(d.cand.nodeIndex);
                     JSONObject selected=selectorOf(u);
                     model.performed(d);
                     if(changed!=null){model.actionFailed(d,changed);Obs old=obs;obs=settle(100);if(old.bitmap!=null&&old.bitmap!=obs.bitmap&&!old.bitmap.isRecycled())old.bitmap.recycle();continue;}
                     boolean ok=obs.topLive.get(d.cand.nodeIndex).performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                    if(!ok){model.actionFailed(d,"el control rechazó el clic");Obs old=obs;obs=settle(100);if(old.bitmap!=null&&old.bitmap!=obs.bitmap&&!old.bitmap.isRecycled())old.bitmap.recycle();continue;}
+                    if(!ok){model.actionFailed(d,Txt.t("el control rechazó la pulsación","the control refused the tap"));Obs old=obs;obs=settle(100);if(old.bitmap!=null&&old.bitmap!=obs.bitmap&&!old.bitmap.isRecycled())old.bitmap.recycle();continue;}
                     route.put(selected);
                     break;}
                 case BACK:{
                     guard();
                     String foreign=foreignTop();
-                    if(foreign!=null&&!foreign.equals("sin ventanas")){result="external_boundary";stopAtForeign(foreign);break loop;}
+                    if(foreign!=null&&!foreign.equals(NO_WINDOWS)){obs.owned=false;obs.foreignPkg=foreign;continue;}
                     model.performed(d);route.put(new JSONObject().put("kind","back"));
-                    if(!tryBack()){model.error("«Atrás» no respondió; se reinicia la app","");if(!tryLaunchFresh())break loop;min=1500;}
+                    if(!tryBack()){model.error(Txt.t("«Atrás» no respondió; se reinicia la app","Back did not respond; the app is restarted"),"");if(!tryLaunchFresh())break loop;min=1500;}
                     break;}
                 case RESTART:
                     model.performed(d);route.put(new JSONObject().put("kind","restart"));if(!tryLaunchFresh())break loop;min=1500;break;
@@ -645,54 +736,67 @@ public final class Engine implements Runnable {
             if(before.bitmap!=null&&before.bitmap!=obs.bitmap&&!before.bitmap.isRecycled())before.bitmap.recycle();
         }
         if(stop)result="stopped";
-        if(resultReason.isEmpty()&&System.currentTimeMillis()>=deadline)resultReason="tiempo máximo de sesión";
-        if(resultReason.isEmpty()&&stop)resultReason="detenido por la persona";
+        if(resultReason.isEmpty()&&System.currentTimeMillis()>=deadline)resultReason=Txt.t("tiempo máximo de sesión","session time limit");
+        if(resultReason.isEmpty()&&stop)resultReason=Txt.t("detenido por la persona","stopped by the person");
         model.stopReason=resultReason;
         if(obs!=null&&obs.bitmap!=null&&!obs.bitmap.isRecycled())obs.bitmap.recycle();
         return result;
     }
 
+    private String inFront(String who){return Txt.t("delante está ","this is in front: ")+appName(who);}
+
     // ---------- replay of a saved route (design comparison) ----------
+    private static String brokenAt(int step){return Txt.t("El recorrido se detuvo en el paso ","The run stopped at step ")+(step+1)+": ";}
     private String runReplay()throws Exception{
         String result="finished_partial";
         JSONArray steps=replay.getJSONArray("steps");
+        TreeSet<Integer> keep=ActionPolicy.captureSteps(replay);
+        int last=keep.last();
         long deadline=System.currentTimeMillis()+SESSION_MS;
         Obs obs=settleApp(1200);
         int count=0;
+        // The control that led to the screen, as it reads there: the route only keeps it in lower case.
+        String opener="";
         while(!stop&&count<=ActionPolicy.MAX_ROUTE_STEPS&&System.currentTimeMillis()<deadline){
-            if(!obs.owned){result="external_boundary";resultReason=obs.foreignPkg.isEmpty()?"la app no está en pantalla":"arriba está "+obs.foreignPkg;break;}
-            String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
-            ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
-            write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
-            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count));
-            shownCaptures=replayStates.size();shownActions=count;
-            status="Explorando · "+replayStates.size()+" capturas · "+count+" acciones";
-            if(count>=steps.length()){result="replay_complete";break;}
+            if(!obs.owned){result="external_boundary";resultReason=obs.foreignPkg.isEmpty()||obs.foreignPkg.equals(NO_WINDOWS)?Txt.t("la app no está en pantalla","the app is not on screen"):inFront(obs.foreignPkg);break;}
+            if(keep.contains(count))keepReplayed(obs,opener,count);
+            shownActions=count;
+            status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.t("paso ","step ")+Math.min(count+1,last)+Txt.t(" de "," of ")+last;
+            // Whatever the reference did after its last screen added nothing to compare.
+            if(count>=last){result="replay_complete";break;}
             JSONObject step=steps.getJSONObject(count);
             guard();
-            String kind=step.getString("kind");
+            String kind=step.getString("kind"),pressed="";
             if(stop)break;
             if(kind.equals("back")){
                 String foreign=foreignTop();
-                if(foreign!=null){result="external_boundary";resultReason="arriba está "+foreign+"; no se envía «Atrás»";break;}
+                if(foreign!=null){result="external_boundary";resultReason=inFront(foreign);break;}
                 back();
             }
             else if(kind.equals("restart")){launch(true);}
             else if(kind.equals("scroll")){
                 String foreign=foreignTop();
-                if(foreign!=null){result="external_boundary";resultReason="arriba está "+foreign;break;}
+                if(foreign!=null){result="external_boundary";resultReason=inFront(foreign);break;}
                 shell("input","-d",String.valueOf(displayId),"swipe","360","1250","360","450","350");
             }
             else{
                 int found=0,index=-1;
                 for(int i=0;i<obs.top.size();i++)if(matches(obs.top.get(i),step)&&Candidate.allowedAt(obs.cands,i)!=null){found++;index=i;}
-                if(found!=1)throw new IOException("Recorrido interrumpido en paso "+count+": control permitido encontrado "+found+" veces");
+                // Same control with another count or date: only when nothing matches exactly, and only if it is the only one.
+                String stable=ActionPolicy.stable(step.getString("label"));
+                if(found==0&&!stable.isEmpty())for(int i=0;i<obs.top.size();i++)if(ActionPolicy.stable(obs.top.get(i).label).equals(stable)&&sameKind(obs.top.get(i),step)&&Candidate.allowedAt(obs.cands,i)!=null){found++;index=i;}
+                if(found!=1){
+                    // The screen where the run no longer fits is the first thing one wants to see.
+                    if(!keep.contains(count))keepReplayed(obs,opener,count);
+                    throw new IOException(brokenAt(count)+(found==0?Txt.t("el control ya no está","the control is no longer there"):Txt.t("hay varios controles iguales","there are several identical controls")));
+                }
                 String changed=revalidate(obs,index);
                 if(stop)break;
-                if(changed!=null)throw new IOException("Recorrido interrumpido en paso "+count+": "+changed);
-                if(!obs.topLive.get(index).performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IOException("No se pudo pulsar el paso "+count);
+                if(changed!=null)throw new IOException(brokenAt(count)+(changed.startsWith(ON_TOP)?inFront(changed.substring(ON_TOP.length())):changed));
+                pressed=obs.top.get(index).label;
+                if(!obs.topLive.get(index).performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IOException(brokenAt(count)+Txt.t("el control rechazó la pulsación","the control refused the tap"));
             }
-            route.put(step);count++;
+            route.put(step);count++;opener=pressed;
             Obs before=obs;
             obs=settleAfter(before,kind.equals("restart")?1500:300);
             if(before.bitmap!=null&&before.bitmap!=obs.bitmap&&!before.bitmap.isRecycled())before.bitmap.recycle();
@@ -702,24 +806,33 @@ public final class Engine implements Runnable {
         return result;
     }
 
+    private void keepReplayed(Obs obs,String opener,int step)throws Exception{
+        String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
+        ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
+        write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
+        replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",step)
+            .put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,opener)));
+        shownCaptures=replayStates.size();
+    }
+
     // ---------- manual observation of the physical display ----------
     /**
      * Called from a binder thread. Blocks until the engine thread answered (at most CAPTURE_ANSWER_MS).
      * A refusal never ends the session.
      */
     public String requestCapture(){
-        if(!observe)return "No capturada: esta sesión no es de observación manual";
-        if(!running)return "No capturada: no hay observación en curso";
-        if(stop)return "No capturada: la observación se está cerrando";
+        if(!observe)return refused(Txt.t("esta sesión no es de observación manual","this session is not manual observation"));
+        if(!running)return refused(Txt.t("no hay observación en curso","nothing is being observed"));
+        if(stop)return refused(Txt.t("la observación se está cerrando","observing is ending"));
         CaptureRequest r=new CaptureRequest();
         synchronized(captureLock){
-            if(captureClosed)return "No capturada: la observación terminó";
-            if(pendingCapture!=null)return "No capturada: ya hay una captura en curso";
+            if(captureClosed)return refused(Txt.t("la observación terminó","observing has ended"));
+            if(pendingCapture!=null)return refused(Txt.t("ya hay una captura en curso","another capture is in progress"));
             pendingCapture=r;captureLock.notifyAll();
         }
         try{
-            if(!r.done.await(CAPTURE_ANSWER_MS,TimeUnit.MILLISECONDS)){r.abandoned=true;return "No capturada: el motor no respondió a tiempo";}
-        }catch(InterruptedException e){r.abandoned=true;Thread.currentThread().interrupt();return "No capturada: petición interrumpida";}
+            if(!r.done.await(CAPTURE_ANSWER_MS,TimeUnit.MILLISECONDS)){r.abandoned=true;return refused(Txt.t("el motor no respondió a tiempo","the engine did not answer in time"));}
+        }catch(InterruptedException e){r.abandoned=true;Thread.currentThread().interrupt();return refused(Txt.t("petición interrumpida","request interrupted"));}
         return r.result;
     }
     private void failPendingCapture(String why){
@@ -729,7 +842,7 @@ public final class Engine implements Runnable {
     }
     private void waitingStatus(){
         state="waiting";shownCaptures=model.capturedCount();
-        status="Observando · "+model.capturedCount()+"/"+limit+" capturas · esperando que pulses Capturar con "+pkg+" en pantalla";
+        status=Txt.t("Observando","Observing")+" · "+model.capturedCount()+"/"+limit+" · "+Txt.t("abre ","open ")+appName(pkg)+Txt.t(" y pulsa Capturar"," and tap Capture");
     }
     private String runObserve()throws Exception{
         waitingStatus();
@@ -740,19 +853,19 @@ public final class Engine implements Runnable {
                 r=pendingCapture;
             }
             if(stop||r==null)break;
-            state="running";status="Observando · capturando…";
+            state="running";status=Txt.t("Capturando…","Capturing…");
             String answer;boolean fatal=false;
             try{answer=captureOnRequest(r);}
-            catch(IOException e){answer="No capturada: "+e.getMessage();model.error(answer,model.current);resultReason=e.getMessage();fatal=e.getMessage()!=null&&e.getMessage().startsWith("Límite de espacio");}
-            if(answer.startsWith("No capturada"))captureRejected++;
+            catch(IOException e){answer=refused(human(e));model.error(answer,model.current);fatal=e instanceof DiskFull;if(fatal)resultReason=human(e);}
+            if(isRefusal(answer))captureRejected++;
             lastCapture=answer;
             synchronized(captureLock){if(pendingCapture==r)pendingCapture=null;}
             r.result=answer;r.done.countDown();
             if(fatal)break;
-            if(model.capturedCount()>=limit){resultReason="límite de capturas ("+limit+")";break;}
+            if(model.capturedCount()>=limit){resultReason=Txt.t("límite de capturas (","capture limit (")+limit+")";break;}
             waitingStatus();
         }
-        if(resultReason.isEmpty()&&stop)resultReason="observación terminada por la persona";
+        if(resultReason.isEmpty()&&stop)resultReason=Txt.t("observación terminada por la persona","observing ended by the person");
         model.stopReason=resultReason;
         return "finished_partial";
     }
@@ -766,29 +879,29 @@ public final class Engine implements Runnable {
             if(o.owned||stop||r.abandoned)break;
             Thread.sleep(250);
         }while(System.currentTimeMillis()<until);
-        if(stop||r.abandoned){recycle(o);return "No capturada: petición cancelada";}
-        if(!o.owned)return "No capturada: "+o.block;
+        if(stop||r.abandoned){recycle(o);return refused(Txt.t("petición cancelada","request cancelled"));}
+        if(!o.owned)return refused(o.block);
         StabilityTracker tracker=new StabilityTracker(System.currentTimeMillis(),300,SETTLE_MAX_MS,SETTLE_LOADING_MS);
         long start=System.currentTimeMillis();
         while(true){
             StabilityTracker.Verdict v=tracker.add(System.currentTimeMillis(),o.sig.structureKey,o.thumb,o.sig.loading);
             if(v!=StabilityTracker.Verdict.WAIT){o.verdict=v;break;}
-            if(stop||r.abandoned){recycle(o);return "No capturada: petición cancelada";}
+            if(stop||r.abandoned){recycle(o);return refused(Txt.t("petición cancelada","request cancelled"));}
             Thread.sleep(150);
             Obs n=snapshot();
-            if(!n.owned){recycle(o);return "No capturada: "+n.block;}
+            if(!n.owned){recycle(o);return refused(n.block);}
             recycle(o);o=n;
         }
         double ms=System.currentTimeMillis()-start;settleTotal+=ms;settleCount++;settleMax=Math.max(settleMax,ms);
         try{
             if(o.verdict==StabilityTracker.Verdict.TIMEOUT_LOADING||o.verdict==StabilityTracker.Verdict.TIMEOUT_UNSTABLE)
-                model.warn("La pantalla no se estabilizó ("+o.verdict+") tras "+(int)ms+" ms; se captura el último estado visto",model.current);
-            ExplorationModel.Seen seen=model.observe(o.sig,o.hash,o.cands,o.title,o.heading,o.section);
-            if(!seen.isNew)return "Repetida · "+seen.screen.id+" «"+seen.screen.title+"»";
+                model.warn(unsettled(o,ms),model.current);
+            ExplorationModel.Seen seen=model.observe(o.sig,o.hash,o.cands,o.title,o.looseTitle,o.heading,o.section);
+            if(!seen.isNew)return Txt.t("Ya estaba capturada · ","Already captured · ")+seen.screen.title;
             capture(o,seen.screen);
             captureMeta.put(seen.screen.id,new JSONObject().put("capture_index",model.capturedCount()).put("capture_mode","manual")
                 .put("requested_at_ms",r.at-startedAt).put("captured_at_ms",System.currentTimeMillis()-startedAt).put("settle_verdict",String.valueOf(o.verdict)));
-            return "Capturada "+model.capturedCount()+"/"+limit+" · "+seen.screen.title;
+            return Txt.t("Capturada ","Captured ")+model.capturedCount()+"/"+limit+" · "+seen.screen.title;
         }finally{recycle(o);}
     }
     private static void recycle(Obs o){if(o!=null&&o.bitmap!=null&&!o.bitmap.isRecycled())o.bitmap.recycle();}
@@ -803,7 +916,8 @@ public final class Engine implements Runnable {
         m.captureRequests=captureRequests;m.captureRejected=captureRejected;
         return m;
     }
-    private static final String AUDIT="# Evidencia para auditoria visual\n\nLee REPORT.md y agent.json junto a las capturas (screens/<seccion>/NNN-titulo.png y su .xml).\nCada pantalla tiene id, seccion, ruta de acceso y nivel. Cada captura aporta informacion nueva: las repeticiones se descartaron por jerarquia y huella visual.\nComprueba jerarquia, espaciado, tipografia, contraste, consistencia y etiquetas accesibles.\nCita imagen y elemento en cada hallazgo, separa observaciones de propuestas y relaciona con codigo solo tras inspeccionarlo.\nLa cobertura es parcial: no se pulsan acciones sensibles ni campos de texto. No se restauran datos, scroll, sesion ni contenido remoto. Replay repite acciones, no garantiza un estado identico.\nCampos de texto, contrasenas y ventanas ajenas aparecen tapados en negro.\nEn modo observe (agent.json mode=observe) las capturas las pidio una persona en la pantalla principal; el motor no abrio ni pulso nada y no hay recorrido que repetir.\nPara comparar usa visual_audit.py con los ZIP antes/despues. Un cambio de pixeles no demuestra una mejora de diseno.\n";
+    private static final String AUDIT_ES="# Evidencia para auditoría visual\n\nLee REPORT.md y agent.json junto a las capturas (screens/<sección>/NNN-título.png y su .xml).\nCada pantalla tiene id, sección, ruta de acceso y nivel. Cada captura aporta información nueva: las repeticiones se descartaron por jerarquía y huella visual.\nComprueba jerarquía, espaciado, tipografía, contraste, consistencia y etiquetas accesibles.\nCita imagen y elemento en cada hallazgo, separa observaciones de propuestas y relaciona con código solo tras inspeccionarlo.\nLa cobertura es parcial: no se pulsan acciones sensibles ni campos de texto. No se restauran datos, desplazamiento, sesión ni contenido remoto. Repetir un recorrido repite acciones, no garantiza un estado idéntico.\nCampos de texto, contraseñas y ventanas ajenas aparecen tapados en negro.\nEn modo observe (agent.json mode=observe) las capturas las pidió una persona en la pantalla principal; el motor no abrió ni pulsó nada y no hay recorrido que repetir.\nPara comparar usa visual_audit.py con los ZIP de antes y después. Un cambio de píxeles no demuestra una mejora de diseño.\n";
+    private static final String AUDIT_EN="# Evidence for a visual audit\n\nRead REPORT.md and agent.json next to the captures (screens/<section>/NNN-title.png and its .xml).\nEvery screen has an id, a section, the way it was reached and a level. Every capture adds something new: repeats were discarded by hierarchy and visual fingerprint.\nCheck hierarchy, spacing, typography, contrast, consistency and accessible labels.\nQuote the image and the element in every finding, keep observations apart from proposals, and relate them to code only after inspecting it.\nCoverage is partial: sensitive actions and text fields are never pressed. Data, scroll position, session and remote content are not restored. Repeating a run repeats its actions; it does not guarantee an identical state.\nText fields, passwords and windows of other apps are painted black.\nIn observe mode (agent.json mode=observe) a person asked for each capture on the main screen; the engine opened and pressed nothing, so there is no run to repeat.\nTo compare, use visual_audit.py with the ZIPs from before and after. A change in pixels does not prove a better design.\n";
     /** Everything except the screenshots, which are streamed from disk. */
     private Map<String,byte[]> generated()throws Exception{
         Map<String,byte[]> out=new LinkedHashMap<>();
@@ -814,12 +928,12 @@ public final class Engine implements Runnable {
         // Captures keep their real route_step; the marker stops the kept prefix from being replayed as if it were the whole route.
         if(truncated)plan.put("truncated",true).put("total_steps",route.length());
         out.put("route.json",plan.toString(2).getBytes(StandardCharsets.UTF_8));
-        out.put("AUDIT.md",AUDIT.getBytes(StandardCharsets.UTF_8));
+        out.put("AUDIT.md",Txt.t(AUDIT_ES,AUDIT_EN).getBytes(StandardCharsets.UTF_8));
         JSONObject agent=new JSONObject(report.toString());
         agent.put("route",plan).put("route_truncated",truncated).put("route_total_steps",route.length()).put("coverage_complete",false);
         if(replay!=null){
             agent.put("states",new JSONArray(replayStates)).put("edges",new JSONArray());
-            StringBuilder html=new StringBuilder("<!doctype html><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#171a20;color:#e8e9f0;font:16px sans-serif;padding:20px}img{max-width:100%;max-height:75vh;border-radius:16px}article{display:inline-block;margin:12px}a{color:#d9b98a}</style><h1>APK Explorer · repetición</h1><p>").append(ActionPolicy.html(pkg)).append("</p>");
+            StringBuilder html=new StringBuilder("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#171a20;color:#e8e9f0;font:16px sans-serif;padding:20px}img{max-width:100%;max-height:75vh;border-radius:16px}article{display:inline-block;margin:12px}a{color:#d9b98a}</style><h1>APK Explorer · ").append(Txt.t("repetición","repeated run")).append("</h1><p>").append(ActionPolicy.html(pkg)).append("</p>");
             for(int i=0;i<replayStates.size();i++){String image=replayStates.get(i).getString("image");html.append("<article><h2>").append(i+1).append("</h2><a href='").append(image).append("'><img src='").append(image).append("'></a></article>");}
             out.put("index.html",html.toString().getBytes(StandardCharsets.UTF_8));
         }else{
@@ -839,27 +953,25 @@ public final class Engine implements Runnable {
                 .put("duration_ms",meta().durationMs).put("avg_settle_ms",meta().avgSettleMs).put("max_settle_ms",meta().maxSettleMs);
             if(observe)agent.put("capture_requests",captureRequests).put("capture_rejected",captureRejected);
             else agent.put("navigation_actions",model.navigationActions).put("restarts",model.restarts).put("loops",model.loops)
-                .put("pending_actions",model.pendingCount()).put("safe_actions_exhausted",model.stopReason.equals("completo")&&model.pendingCount()==0);
+                .put("pending_actions",model.pendingCount()).put("safe_actions_exhausted",model.stopReason.equals(ExplorationModel.COMPLETE)&&model.pendingCount()==0);
             JSONArray errors=new JSONArray();
             for(ExplorationModel.Event e:model.events)errors.put(new JSONObject().put("type",e.type).put("message",e.message).put("screen",e.screen).put("step",e.step));
             agent.put("events",errors);
-            out.put("exploration.json",model.toJson().toString(2).getBytes(StandardCharsets.UTF_8));
+            // The archive is refused if a JSON file is too large, and this one is only an extra: the session must not depend on it.
+            byte[] exploration=ActionPolicy.fitting(model.toJson(),"events","edges","path");
+            if(exploration!=null)out.put("exploration.json",exploration);
             out.put("REPORT.md",AuditReport.markdown(model,meta()).getBytes(StandardCharsets.UTF_8));
             out.put("index.html",AuditReport.html(model,meta()).getBytes(StandardCharsets.UTF_8));
         }
-        byte[] agentBytes=agent.toString(2).getBytes(StandardCharsets.UTF_8);
-        if(agentBytes.length>ActionPolicy.MAX_JSON_BYTES){
-            agent.put("events",new JSONArray()).put("edges",new JSONArray()).put("truncated","events and edges removed to respect "+ActionPolicy.MAX_JSON_BYTES+" bytes; see exploration.json");
-            agentBytes=agent.toString().getBytes(StandardCharsets.UTF_8);
-            if(agentBytes.length>ActionPolicy.MAX_JSON_BYTES)throw new IOException("agent.json supera "+ActionPolicy.MAX_JSON_BYTES+" bytes");
-        }
+        byte[] agentBytes=ActionPolicy.fitting(agent,"events","edges");
+        if(agentBytes==null)throw new IOException(Txt.t("agent.json supera el tamaño máximo","agent.json is over the size limit"));
         out.put("agent.json",agentBytes);
         return out;
     }
     /** Streams the archive: screenshots are copied from disk one by one, never held together in memory. */
     public void writeZip(OutputStream target)throws IOException{
         Map<String,byte[]> extra;
-        try{extra=generated();}catch(IOException e){throw e;}catch(Exception e){throw new IOException(e);}
+        try{extra=generated();}catch(IOException e){throw e;}catch(Exception e){throw new IOException(human(e),e);}
         ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(target,64*1024));
         for(Map.Entry<String,byte[]> e:extra.entrySet()){z.putNextEntry(new ZipEntry(e.getKey()));z.write(e.getValue());z.closeEntry();}
         addDir(z,dir,"");

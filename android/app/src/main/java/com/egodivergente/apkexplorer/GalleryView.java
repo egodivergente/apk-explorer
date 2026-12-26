@@ -1,8 +1,9 @@
 package com.egodivergente.apkexplorer;
 
 import android.app.*;
+import android.content.res.ColorStateList;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.*;
 import android.os.*;
 import android.util.LruCache;
 import android.view.*;
@@ -16,11 +17,14 @@ import org.json.*;
 
 /** Native gallery that reads screenshots straight from the ZIP, one at a time. */
 public final class GalleryView {
-    static final int BG=0xff171a20, SURFACE=0xff1f242c, MUTED=0xffa3a9b4, ACCENT=0xffd9b98a, ERROR=0xffffb4ab;
+    static final int BG=0xff171a20, SURFACE=0xff1f242c, RAISED=0xff2a303a, MUTED=0xffa3a9b4, ACCENT=0xffd9b98a, ERROR=0xffffb4ab;
 
     static final class Shot {
         final int index; final String image, title, section;
+        /** Set when the shot lives in another session than the rest of the viewer. */
+        ZipFile from;
         Shot(int index,String image,String title,String section){this.index=index;this.image=image;this.title=title;this.section=section;}
+        Shot(ZipFile from,String image,String title){this(0,image,title,"");this.from=from;}
     }
 
     private GalleryView(){}
@@ -34,21 +38,24 @@ public final class GalleryView {
         for(int i=0;i<states.length();i++){
             JSONObject s=states.optJSONObject(i);
             if(s==null)continue;
-            String section=mode.equals("explore")?s.optString("section",""):mode.equals("replay")?"Repetición":"Capturas";
+            String section=mode.equals("explore")?s.optString("section",""):mode.equals("replay")?Txt.t("Repetición","Repeated run"):Txt.t("Capturas","Captures");
             if(section.isEmpty())section="General";
             String title=s.optString("title","");
-            if(title.isEmpty())title=mode.equals("replay")?"Paso "+s.optInt("route_step",i):"Captura "+(i+1);
+            if(title.isEmpty())title=mode.equals("replay")?step(s.optInt("route_step",i)):Txt.t("Captura ","Capture ")+(i+1);
             out.computeIfAbsent(section,k->new ArrayList<>()).add(new Shot(i,s.optString("image"),title,section));
         }
         return out;
     }
 
+    /** Step 0 is the screen the run starts from. */
+    static String step(int n){return n==0?Txt.t("Inicio","Start"):Txt.t("Paso ","Step ")+n;}
+
     public static void show(Activity a,File archive){
         Dialog dialog=fullScreen(a);
         LinearLayout root=column(a);
-        TextView title=label(a,"Capturas",24,Color.WHITE);root.addView(title);
-        TextView info=label(a,"Comprobando el ZIP…",13,MUTED);root.addView(info);
-        ListView list=new ListView(a);list.setDivider(null);list.setVisibility(View.GONE);
+        TextView title=label(a,a.getString(R.string.gallery_title),24,Color.WHITE);title.setTypeface(medium());title.setAccessibilityHeading(true);root.addView(title);
+        TextView info=label(a,a.getString(R.string.checking),14,MUTED);root.addView(info);
+        ListView list=new ListView(a);list.setDivider(null);list.setDividerHeight(dp(a,8));list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setVerticalScrollBarEnabled(false);list.setVisibility(View.GONE);
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(closeButton(a,dialog));
         dialog.setContentView(root);
@@ -60,107 +67,141 @@ public final class GalleryView {
         try{io.execute(()->{
             try{
                 JSONObject report=ArchiveValidator.validate(archive);
-                if(!report.optBoolean("ok")){main.post(()->{info.setTextColor(ERROR);info.setText(report.optJSONArray("errors").optString(0,"ZIP no válido."));});return;}
+                if(!report.optBoolean("ok")){main.post(()->{info.setTextColor(ERROR);info.setText(report.optJSONArray("errors").optString(0,ArchiveValidator.invalid()));});return;}
                 ZipFile zip=new ZipFile(archive);open[0]=zip;
                 JSONObject agent=readAgent(zip);
                 LinkedHashMap<String,List<Shot>> sections=sections(agent);
-                List<Object> rows=new ArrayList<>();List<Shot> flat=new ArrayList<>();
-                for(Map.Entry<String,List<Shot>> e:sections.entrySet()){rows.add(e.getKey()+" · "+e.getValue().size());rows.addAll(e.getValue());flat.addAll(e.getValue());}
-                String summary=report.optInt("captures")+" capturas · "+report.optString("package")+(report.optString("app_version").isEmpty()?"":" "+report.optString("app_version"));
+                int columns=columns(a);
+                List<Object> rows=rows(sections,columns);List<Shot> flat=new ArrayList<>();
+                for(List<Shot> shots:sections.values())flat.addAll(shots);
+                int count=report.optInt("captures");String version=report.optString("app_version");
+                String summary=appName(a,report.optString("package"))+(version.isEmpty()?"":" "+version)+" · "+a.getResources().getQuantityString(R.plurals.captures,count,count);
                 JSONArray warnings=report.optJSONArray("warnings");
                 main.post(()->{
                     if(!dialog.isShowing())return;
                     info.setText(warnings!=null&&warnings.length()>0?summary+"\n"+warnings.optString(0):summary);
-                    list.setAdapter(new Rows(a,zip,rows,io));list.setVisibility(View.VISIBLE);
-                    list.setOnItemClickListener((p,v,pos,id)->{Object row=rows.get(pos);if(row instanceof Shot)viewer(a,zip,flat,flat.indexOf(row));});
+                    list.setAdapter(new Rows(a,zip,rows,columns,io,shot->viewer(a,zip,flat,flat.indexOf(shot))));list.setVisibility(View.VISIBLE);
                 });
-            }catch(Exception e){main.post(()->{info.setTextColor(ERROR);info.setText("No se pudo abrir la galería: "+e.getMessage());});}
+            }catch(Exception e){main.post(()->{info.setTextColor(ERROR);info.setText(R.string.session_unreadable);});}
         });}catch(RejectedExecutionException ignored){}
     }
 
+    /** Three captures across on a phone, more on wider screens. */
+    static int columns(Activity a){return Math.max(3,a.getResources().getConfiguration().screenWidthDp/150);}
+
+    /** A heading per section, then its captures split into rows of the given width. */
+    static List<Object> rows(LinkedHashMap<String,List<Shot>> sections,int columns){
+        List<Object> rows=new ArrayList<>();
+        for(Map.Entry<String,List<Shot>> e:sections.entrySet()){
+            List<Shot> shots=e.getValue();rows.add(e.getKey()+" · "+shots.size());
+            for(int i=0;i<shots.size();i+=columns)rows.add(new ArrayList<>(shots.subList(i,Math.min(shots.size(),i+columns))));
+        }
+        return rows;
+    }
+
     private static final class Rows extends BaseAdapter {
-        private final Activity a; private final ZipFile zip; private final List<Object> rows; private final ExecutorService io;
-        private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(12*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
+        private final Activity a; private final ZipFile zip; private final List<Object> rows; private final int columns; private final ExecutorService io; private final java.util.function.Consumer<Shot> open;
+        private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(32*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
         private final Set<String> loading=new HashSet<>();
-        Rows(Activity a,ZipFile zip,List<Object> rows,ExecutorService io){this.a=a;this.zip=zip;this.rows=rows;this.io=io;}
+        Rows(Activity a,ZipFile zip,List<Object> rows,int columns,ExecutorService io,java.util.function.Consumer<Shot> open){this.a=a;this.zip=zip;this.rows=rows;this.columns=columns;this.io=io;this.open=open;}
         public int getCount(){return rows.size();}
         public Object getItem(int i){return rows.get(i);}
         public long getItemId(int i){return i;}
         public int getViewTypeCount(){return 2;}
-        public int getItemViewType(int i){return rows.get(i) instanceof Shot?1:0;}
-        public boolean isEnabled(int i){return rows.get(i) instanceof Shot;}
+        public int getItemViewType(int i){return rows.get(i) instanceof List?1:0;}
+        public boolean areAllItemsEnabled(){return false;}
+        public boolean isEnabled(int i){return false;}
         public View getView(int i,View old,ViewGroup parent){
             Object row=rows.get(i);
-            if(!(row instanceof Shot)){
+            if(!(row instanceof List)){
                 TextView t=old instanceof TextView?(TextView)old:label(a,"",11,ACCENT);
-                t.setText(String.valueOf(row).toUpperCase(Locale.ROOT));t.setLetterSpacing(.12f);t.setPadding(0,dp(a,20),0,dp(a,6));
+                t.setText(String.valueOf(row).toUpperCase(Locale.ROOT));t.setLetterSpacing(.12f);t.setPadding(0,dp(a,20),0,dp(a,6));t.setAccessibilityHeading(true);
                 return t;
             }
-            Shot s=(Shot)row;
-            LinearLayout card=old instanceof LinearLayout?(LinearLayout)old:shotRow(a);
-            ImageView thumb=(ImageView)card.getChildAt(0);TextView text=(TextView)card.getChildAt(1);
-            text.setText((s.index+1)+". "+s.title);card.setContentDescription("Abrir captura "+(s.index+1)+": "+s.title);
+            List<?> shots=(List<?>)row;
+            LinearLayout line=old instanceof LinearLayout?(LinearLayout)old:shotRow(a,columns);
+            for(int c=0;c<columns;c++){
+                View cell=line.getChildAt(c);
+                if(c>=shots.size()){cell.setVisibility(View.INVISIBLE);continue;}
+                cell.setVisibility(View.VISIBLE);bind((LinearLayout)cell,(Shot)shots.get(c));
+            }
+            return line;
+        }
+        private void bind(LinearLayout cell,Shot s){
+            ImageView thumb=(ImageView)cell.getChildAt(0);TextView text=(TextView)cell.getChildAt(1);
+            text.setText((s.index+1)+". "+s.title);cell.setContentDescription(a.getString(R.string.open_capture,s.index+1,s.title));
+            cell.setOnClickListener(v->{press(v);open.accept(s);});
             thumb.setTag(s.image);
             Bitmap b=cache.get(s.image);thumb.setImageBitmap(b);
-            if(b==null&&loading.add(s.image)){
-                try{io.execute(()->{
-                    Bitmap decoded=decode(zip,s.image,240);
-                    a.runOnUiThread(()->{loading.remove(s.image);if(decoded!=null){cache.put(s.image,decoded);if(s.image.equals(thumb.getTag()))thumb.setImageBitmap(decoded);}});
-                });}catch(RejectedExecutionException ignored){}
-            }
-            return card;
+            if(b!=null||!loading.add(s.image))return;
+            int side=thumb.getLayoutParams().height;
+            try{io.execute(()->{
+                Bitmap decoded=decode(zip,s.image,side);
+                a.runOnUiThread(()->{loading.remove(s.image);if(decoded!=null){cache.put(s.image,decoded);notifyDataSetChanged();}});
+            });}catch(RejectedExecutionException ignored){}
         }
     }
 
-    private static LinearLayout shotRow(Activity a){
-        LinearLayout card=new LinearLayout(a);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(a,12),dp(a,8),dp(a,12),dp(a,8));card.setBackground(shape(a,SURFACE,18));
-        card.setLayoutParams(new AbsListView.LayoutParams(-1,dp(a,136)));
-        ImageView thumb=new ImageView(a);thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);card.addView(thumb,new LinearLayout.LayoutParams(dp(a,56),dp(a,120)));
-        TextView text=label(a,"",15,Color.WHITE);text.setMaxLines(3);text.setPadding(dp(a,16),0,0,0);card.addView(text,new LinearLayout.LayoutParams(0,-2,1));
-        return card;
+    private static LinearLayout shotRow(Activity a,int columns){
+        LinearLayout line=new LinearLayout(a);line.setBaselineAligned(false);
+        Rect screen=a.getWindowManager().getMaximumWindowMetrics().getBounds();
+        float ratio=Math.max(1.4f,Math.min(2.3f,Math.max(screen.width(),screen.height())/(float)Math.max(1,Math.min(screen.width(),screen.height()))));
+        int gap=dp(a,8),width=(a.getResources().getDisplayMetrics().widthPixels-dp(a,32)-gap*(columns-1))/columns;
+        for(int c=0;c<columns;c++){
+            LinearLayout cell=new LinearLayout(a);cell.setOrientation(LinearLayout.VERTICAL);cell.setFocusable(true);cell.setBackground(touchable(a,BG,14));
+            ImageView thumb=new ImageView(a);thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);thumb.setBackground(shape(a,SURFACE,14));thumb.setClipToOutline(true);thumb.setForeground(edge(a));
+            thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            cell.addView(thumb,new LinearLayout.LayoutParams(-1,Math.round(width*ratio)));
+            TextView text=label(a,"",13,MUTED);text.setMaxLines(2);text.setEllipsize(android.text.TextUtils.TruncateAt.END);text.setPadding(dp(a,4),dp(a,6),dp(a,4),dp(a,8));cell.addView(text);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(c>0)lp.setMarginStart(gap);line.addView(cell,lp);
+        }
+        return line;
     }
+
+    /** A hairline, so dark captures do not melt into the background. */
+    private static Drawable edge(Activity a){GradientDrawable d=shape(a,Color.TRANSPARENT,14);d.setStroke(Math.max(1,dp(a,1)),0x1fffffff);return d;}
 
     /** Full-screen viewer with pinch and double-tap zoom, previous and next. */
     static void viewer(Activity a,ZipFile zip,List<Shot> shots,int start){
         if(start<0||start>=shots.size())return;
         Dialog dialog=fullScreen(a);
         LinearLayout root=column(a);
-        TextView title=label(a,"",16,Color.WHITE);root.addView(title);
+        TextView title=label(a,"",16,Color.WHITE);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(title);
         ZoomImageView image=new ZoomImageView(a);root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout bar=new LinearLayout(a);root.addView(bar);
-        Button prev=button(a,"Anterior"),next=button(a,"Siguiente"),close=button(a,"Cerrar");
-        for(Button b:new Button[]{prev,next,close}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(a,56),1);lp.setMargins(dp(a,3),dp(a,8),dp(a,3),0);bar.addView(b,lp);}
+        Button prev=button(a,a.getString(R.string.previous)),next=button(a,a.getString(R.string.next)),close=button(a,a.getString(R.string.close));
+        if(shots.size()<2){prev.setVisibility(View.GONE);next.setVisibility(View.GONE);}
+        for(Button b:new Button[]{prev,next,close}){b.setMinHeight(dp(a,56));b.setPadding(dp(a,6),0,dp(a,6),0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(a,3),dp(a,8),dp(a,3),0);bar.addView(b,lp);}
         int[] at={start};
         ExecutorService io=Executors.newSingleThreadExecutor();
         Runnable[] load=new Runnable[1];
         load[0]=()->{
             Shot s=shots.get(at[0]);
-            title.setText((at[0]+1)+"/"+shots.size()+" · "+s.section+" · "+s.title);
+            title.setText(shots.size()<2?s.title:(at[0]+1)+"/"+shots.size()+" · "+s.title);
             prev.setEnabled(at[0]>0);next.setEnabled(at[0]<shots.size()-1);
             image.setImageBitmap(null);image.setContentDescription(s.title);
             int wanted=at[0];
-            try{io.execute(()->{Bitmap b=decode(zip,s.image,2048);a.runOnUiThread(()->{if(at[0]!=wanted||!dialog.isShowing())return;if(b==null)title.setText("No se pudo abrir "+s.image);else image.setImageBitmap(b);});});}catch(RejectedExecutionException ignored){}
+            try{io.execute(()->{Bitmap b=decode(s.from==null?zip:s.from,s.image,4096);a.runOnUiThread(()->{if(at[0]!=wanted||!dialog.isShowing())return;if(b==null)title.setText(R.string.image_failed);else image.setImageBitmap(b);});});}catch(RejectedExecutionException ignored){}
         };
-        prev.setOnClickListener(v->{if(at[0]>0){at[0]--;load[0].run();}});
-        next.setOnClickListener(v->{if(at[0]<shots.size()-1){at[0]++;load[0].run();}});
-        close.setOnClickListener(v->dialog.dismiss());
+        image.turn=step->{int to=at[0]+step;if(to<0||to>=shots.size())return;at[0]=to;tick(image);load[0].run();};
+        prev.setOnClickListener(v->image.turn.accept(-1));
+        next.setOnClickListener(v->image.turn.accept(1));
+        close.setOnClickListener(v->{press(v);dialog.dismiss();});
         dialog.setOnDismissListener(d->io.shutdownNow());
         dialog.setContentView(root);dialog.show();load[0].run();
     }
 
-    static void viewer(Activity a,ZipFile zip,String entry,String title){viewer(a,zip,Collections.singletonList(new Shot(0,entry,title,"")),0);}
-
     static JSONObject readAgent(ZipFile zip)throws IOException,JSONException{
         ZipEntry e=zip.getEntry("agent.json");
-        if(e==null)throw new IOException("Falta agent.json.");
+        if(e==null)throw new IOException(Txt.t("Falta agent.json.","agent.json is missing."));
         try(InputStream in=zip.getInputStream(e)){
             byte[] b=in.readNBytes((int)ArchiveValidator.MAX_JSON_BYTES+1);
-            if(b.length>ArchiveValidator.MAX_JSON_BYTES)throw new IOException("agent.json demasiado grande.");
+            if(b.length>ArchiveValidator.MAX_JSON_BYTES)throw new IOException(Txt.t("agent.json demasiado grande.","agent.json is too large."));
             return new JSONObject(new String(b,StandardCharsets.UTF_8));
         }
     }
 
-    /** Decodes one PNG entry downsampled so its longest side stays near maxSide. */
+    /** Decodes one PNG entry so that its longest side is at most maxSide, smoothly scaled. */
     static Bitmap decode(ZipFile zip,String name,int maxSide){
         if(!ArchiveValidator.safeName(name)||!name.endsWith(".png"))return null;
         try{
@@ -170,7 +211,12 @@ public final class GalleryView {
             if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth>8192||bounds.outHeight>8192)return null;
             BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=1;
             while(Math.max(bounds.outWidth,bounds.outHeight)/(options.inSampleSize*2)>=maxSide)options.inSampleSize*=2;
-            try(InputStream in=zip.getInputStream(e)){return BitmapFactory.decodeStream(in,null,options);}
+            Bitmap b;try(InputStream in=zip.getInputStream(e)){b=BitmapFactory.decodeStream(in,null,options);}
+            int longest=b==null?0:Math.max(b.getWidth(),b.getHeight());
+            if(longest<=maxSide)return b;
+            Bitmap fit=Bitmap.createScaledBitmap(b,Math.max(1,Math.round(b.getWidth()*(float)maxSide/longest)),Math.max(1,Math.round(b.getHeight()*(float)maxSide/longest)),true);
+            if(fit!=b)b.recycle();
+            return fit;
         }catch(Exception ex){return null;}
     }
 
@@ -179,6 +225,8 @@ public final class GalleryView {
         private float scale=1f;
         private final ScaleGestureDetector pinch;
         private final GestureDetector gestures;
+        /** Asks for the previous (-1) or next (1) image after a sideways swipe on an image that is not zoomed. */
+        java.util.function.IntConsumer turn=step->{};
         ZoomImageView(Activity a){
             super(a);setScaleType(ScaleType.MATRIX);
             pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
@@ -187,6 +235,12 @@ public final class GalleryView {
             gestures=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
                 public boolean onDown(MotionEvent e){return true;}
                 public boolean onScroll(MotionEvent e1,MotionEvent e2,float dx,float dy){if(scale>1f){matrix.postTranslate(-dx,-dy);clamp();}return true;}
+                public boolean onFling(MotionEvent e1,MotionEvent e2,float vx,float vy){
+                    if(e1==null||scale>1f||pinch.isInProgress()||e2.getPointerCount()>1)return false;
+                    float dx=e2.getX()-e1.getX();
+                    if(Math.abs(dx)<dp(a,56)||Math.abs(dx)<Math.abs(e2.getY()-e1.getY())*1.5f)return false;
+                    turn.accept(dx<0?1:-1);return true;
+                }
                 public boolean onDoubleTap(MotionEvent e){if(scale>1f)fit();else zoom(2.5f,e.getX(),e.getY());return true;}
             });
         }
@@ -222,25 +276,30 @@ public final class GalleryView {
     // ---------- shared look, matching ExplorerUi ----------
     static int dp(Activity a,int n){return Math.round(a.getResources().getDisplayMetrics().density*n);}
     static GradientDrawable shape(Activity a,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(a,radius));return d;}
-    static TextView label(Activity a,String value,int size,int color){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(a,6),0,dp(a,6));return t;}
+    static Drawable touchable(Activity a,int color,int radius){return new RippleDrawable(ColorStateList.valueOf(0x33d9b98a),shape(a,color,radius),shape(a,Color.WHITE,radius));}
+    static Typeface medium(){return Typeface.create("sans-serif-medium",Typeface.NORMAL);}
+    static void tick(View v){v.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK);}
+    static void press(View v){v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);}
+    static String appName(Activity a,String pkg){try{return a.getPackageManager().getApplicationLabel(a.getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception e){return pkg;}}
+    static TextView label(Activity a,String value,int size,int color){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(0,1.12f);t.setPadding(0,dp(a,6),0,dp(a,6));return t;}
     static Button button(Activity a,String text){
-        Button b=new Button(a);b.setText(text);b.setAllCaps(false);b.setTextColor(Color.WHITE);b.setBackground(shape(a,SURFACE,18));b.setMinimumHeight(dp(a,48));return b;
+        Button b=new Button(a);b.setText(text);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(medium());b.setStateListAnimator(null);b.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{}},new int[]{0xff6b717c,Color.WHITE}));b.setBackground(touchable(a,SURFACE,18));b.setMinimumHeight(dp(a,48));return b;
     }
     static Button closeButton(Activity a,Dialog dialog){
-        Button b=button(a,"Cerrar");b.setTextColor(BG);b.setBackground(shape(a,ACCENT,18));b.setOnClickListener(v->dialog.dismiss());
-        b.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(a,56)));return b;
+        Button b=button(a,a.getString(R.string.close));b.setMinHeight(dp(a,56));b.setOnClickListener(v->{press(v);dialog.dismiss();});
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(a,12);b.setLayoutParams(lp);return b;
     }
     static LinearLayout column(Activity a){
         LinearLayout root=new LinearLayout(a);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         int pad=dp(a,16);
-        root.setOnApplyWindowInsetsListener((v,insets)->{Insets bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(bars.left+pad,bars.top+pad,bars.right+pad,bars.bottom+pad);return insets;});
+        root.setOnApplyWindowInsetsListener((v,insets)->{Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(bars.left+pad,bars.top+pad,bars.right+pad,bars.bottom+pad);return insets;});
         root.setPadding(pad,pad,pad,pad);
         return root;
     }
     static Dialog fullScreen(Activity a){
         Dialog d=new Dialog(a,android.R.style.Theme_DeviceDefault_NoActionBar);
         Window w=d.getWindow();
-        if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
+        if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new ColorDrawable(BG));}
         return d;
     }
     static void closeQuietly(Closeable c){if(c!=null)try{c.close();}catch(IOException ignored){}}

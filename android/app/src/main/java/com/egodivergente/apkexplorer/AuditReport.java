@@ -16,16 +16,33 @@ public final class AuditReport {
 
     public static boolean observe(Meta meta) { return "observe".equals(meta.mode); }
 
+    /** What the screens add after the capture count. Whoever pressed Stop does not need to be told so; the report still says it. */
+    static String shownReason(String status, String stopReason) {
+        String reason = terminalReason(status, stopReason);
+        return reason.endsWith("por la persona") || reason.endsWith("by the person") ? "" : reason;
+    }
+
     /** Human terminal reason; never empty once a session ended. */
     public static String terminalReason(String status, String stopReason) {
-        if (stopReason != null && !stopReason.isEmpty()) return stopReason.equals("completo") ? "no quedan acciones seguras pendientes" : stopReason;
+        if (stopReason != null && !stopReason.isEmpty()) return stopReason.equals(ExplorationModel.COMPLETE) ? Txt.t("no quedan acciones seguras pendientes", "no safe actions left") : stopReason;
         switch (status == null ? "" : status) {
-            case "stopped": return "detenido por la persona";
-            case "error": return "error del motor";
-            case "external_boundary": return "la app salió a otra app";
-            case "replay_complete": return "recorrido repetido completo";
+            case "stopped": return Txt.t("detenido por la persona","stopped by the person");
+            case "error": return Txt.t("error del motor","engine error");
+            case "external_boundary": return Txt.t("la app salió a otra app","the app switched to another app");
+            case "replay_complete": return Txt.t("recorrido repetido completo","the whole run was repeated");
             case "": return "";
-            default: return "fin de la sesión";
+            default: return Txt.t("fin de la sesión","end of the session");
+        }
+    }
+
+    /** What the status codes of agent.json mean, for people. */
+    static String result(String status) {
+        switch (status == null ? "" : status) {
+            case "finished_complete": case "replay_complete": return Txt.t("completo", "complete");
+            case "stopped": return Txt.t("detenido", "stopped");
+            case "error": return "error";
+            case "external_boundary": return Txt.t("parado al salir de la app", "stopped on leaving the app");
+            default: return Txt.t("parcial", "partial");
         }
     }
 
@@ -42,74 +59,74 @@ public final class AuditReport {
 
     public static String markdown(ExplorationModel m, Meta meta) {
         StringBuilder s = new StringBuilder();
-        s.append("# Auditoría visual · ").append(meta.pkg).append("\n\n");
-        s.append("- Versión de la app: ").append(meta.appVersion).append("\n");
-        s.append("- Dispositivo: ").append(meta.device).append("\n");
-        s.append("- Resultado: **").append(meta.status).append("**").append(meta.stopReason.isEmpty() ? "" : " — " + meta.stopReason).append("\n");
-        s.append("- Modo: ").append(observe(meta) ? "observación manual de la pantalla principal (sin pulsar nada)" : meta.mode.equals("replay") ? "repetición de recorrido" : "exploración automática en pantalla virtual").append("\n");
-        s.append("- Motivo de fin: ").append(terminalReason(meta.status, meta.stopReason)).append("\n");
-        s.append("- Duración: ").append(String.format(Locale.ROOT, "%.1f s", meta.durationMs / 1000.0)).append(meta.resumed ? " (sesión reanudada)" : "").append("\n\n");
+        s.append(Txt.t("# Auditoría visual · ","# Visual audit · ")).append(meta.pkg).append("\n\n");
+        s.append(Txt.t("- Versión de la app: ","- App version: ")).append(meta.appVersion).append("\n");
+        s.append(Txt.t("- Dispositivo: ","- Device: ")).append(meta.device).append("\n");
+        s.append(Txt.t("- Resultado: **", "- Result: **")).append(result(meta.status)).append("**\n");
+        s.append(Txt.t("- Modo: ","- Mode: ")).append(observe(meta) ? Txt.t("observación manual de la pantalla principal (sin pulsar nada)", "manual observation of the main screen (nothing is pressed)") : meta.mode.equals("replay") ? Txt.t("repetición de recorrido", "repeated run") : Txt.t("exploración automática en pantalla virtual", "automatic exploration on a virtual display")).append("\n");
+        s.append(Txt.t("- Motivo de fin: ","- Reason it ended: ")).append(terminalReason(meta.status, meta.stopReason)).append("\n");
+        s.append(Txt.t("- Duración: ","- Duration: ")).append(String.format(Locale.ROOT, "%.1f s", meta.durationMs / 1000.0)).append(meta.resumed ? Txt.t(" (sesión reanudada)", " (resumed session)") : "").append("\n\n");
 
-        s.append("## Resumen\n\n| Métrica | Valor |\n|---|---|\n");
-        s.append("| Pantallas distintas encontradas | ").append(m.screens.size()).append(" |\n");
-        s.append("| Capturas guardadas (todas con información nueva) | ").append(m.capturedCount()).append(" |\n");
-        s.append("| Observaciones repetidas descartadas (sin captura) | ").append(m.duplicateObservations).append(" |\n");
-        if (observe(meta)) s.append("| Capturas pedidas / rechazadas | ").append(meta.captureRequests).append(" / ").append(meta.captureRejected).append(" |\n");
-        else s.append("| Acciones realizadas | ").append(m.actionsDone).append(" (").append(m.navigationActions).append(" de desplazamiento) |\n");
+        s.append(Txt.t("## Resumen\n\n| Métrica | Valor |\n|---|---|\n", "## Summary\n\n| Metric | Value |\n|---|---|\n"));
+        s.append(Txt.t("| Pantallas distintas encontradas | ","| Different screens found | ")).append(m.screens.size()).append(" |\n");
+        s.append(Txt.t("| Capturas guardadas (todas con información nueva) | ","| Captures saved (all with new information) | ")).append(m.capturedCount()).append(" |\n");
+        s.append(Txt.t("| Observaciones repetidas descartadas (sin captura) | ","| Repeated observations discarded (no capture) | ")).append(m.duplicateObservations).append(" |\n");
+        if (observe(meta)) s.append(Txt.t("| Capturas pedidas / rechazadas | ","| Captures requested / refused | ")).append(meta.captureRequests).append(" / ").append(meta.captureRejected).append(" |\n");
+        else s.append(Txt.t("| Acciones realizadas | ","| Actions performed | ")).append(m.actionsDone).append(" (").append(m.navigationActions).append(Txt.t(" de desplazamiento) |\n"," to move around) |\n"));
         if (!observe(meta)) {
-            s.append("| Reinicios de la app | ").append(m.restarts).append(" |\n");
-            s.append("| Bucles detectados | ").append(m.loops).append(" |\n");
-            s.append("| Salidas fuera de la app | ").append(m.externalExits).append(" |\n");
-            s.append("| Acciones pendientes sin explorar | ").append(m.pendingCount()).append(" |\n");
+            s.append(Txt.t("| Reinicios de la app | ","| App restarts | ")).append(m.restarts).append(" |\n");
+            s.append(Txt.t("| Bucles detectados | ","| Loops detected | ")).append(m.loops).append(" |\n");
+            s.append(Txt.t("| Salidas fuera de la app | ","| Exits from the app | ")).append(m.externalExits).append(" |\n");
+            s.append(Txt.t("| Acciones pendientes sin explorar | ","| Pending actions not explored | ")).append(m.pendingCount()).append(" |\n");
         }
         if (meta.settleSamples > 0)
-            s.append("| Espera adaptativa media / máxima | ").append(String.format(Locale.ROOT, "%.0f ms / %.0f ms", meta.avgSettleMs, meta.maxSettleMs)).append(" |\n");
+            s.append(Txt.t("| Espera adaptativa media / máxima | ","| Adaptive wait, average / maximum | ")).append(String.format(Locale.ROOT, "%.0f ms / %.0f ms", meta.avgSettleMs, meta.maxSettleMs)).append(" |\n");
         s.append("\n");
 
-        s.append("## Pantallas exploradas\n");
+        s.append(Txt.t("## Pantallas exploradas\n","## Screens explored\n"));
         Map<String, List<ExplorationModel.Screen>> bySection = new LinkedHashMap<>();
         for (ExplorationModel.Screen x : m.screens.values()) bySection.computeIfAbsent(x.section.isEmpty() ? "general" : x.section, k -> new ArrayList<>()).add(x);
         for (Map.Entry<String, List<ExplorationModel.Screen>> e : bySection.entrySet()) {
             s.append("\n### ").append(e.getKey()).append("\n\n");
             for (ExplorationModel.Screen x : e.getValue()) {
-                s.append("- **").append(x.id).append("** «").append(x.title).append("» · nivel ").append(x.depth)
-                        .append(" · ").append(x.visits).append(x.visits == 1 ? " visita" : " visitas")
-                        .append(x.captured ? " · `" + x.image + "`" : " · sin captura").append("\n");
-                s.append("  - Ruta: ").append(String.join(" › ", m.routeTo(x))).append("\n");
+                s.append("- **").append(x.id).append("** «").append(x.title).append(Txt.t("» · nivel ","» · level ")).append(x.depth)
+                        .append(" · ").append(x.visits).append(x.visits == 1 ? Txt.t(" visita", " visit") : Txt.t(" visitas", " visits"))
+                        .append(x.captured ? " · `" + x.image + "`" : Txt.t(" · sin captura"," · no capture")).append("\n");
+                s.append(Txt.t("  - Ruta: ","  - Route: ")).append(String.join(" › ", m.routeTo(x))).append("\n");
                 if (observe(meta)) continue;
                 int done = 0, pending = 0, skipped = 0;
                 for (ExplorationModel.Act a : x.acts) { if (a.status.equals("done")) done++; else if (a.status.equals("pending")) pending++; else skipped++; }
-                s.append("  - Controles: ").append(done).append(" recorridos, ").append(pending).append(" pendientes, ").append(skipped).append(" omitidos\n");
+                s.append(Txt.t("  - Controles: ","  - Controls: ")).append(done).append(Txt.t(" recorridos, "," tried, ")).append(pending).append(Txt.t(" pendientes, "," pending, ")).append(skipped).append(Txt.t(" omitidos\n"," skipped\n"));
             }
         }
 
-        s.append("\n## Omitido\n\n");
-        if (observe(meta)) s.append("No aplica: en observación manual el motor no pulsa controles.\n");
+        s.append(Txt.t("\n## Omitido\n\n","\n## Skipped\n\n"));
+        if (observe(meta)) s.append(Txt.t("No aplica: en observación manual el motor no pulsa controles.\n","Not applicable: in manual observation the engine does not press controls.\n"));
         Map<String, List<String>> byReason = new TreeMap<>();
         if (!observe(meta)) for (ExplorationModel.Screen x : m.screens.values())
             for (ExplorationModel.Act a : x.acts)
                 if (a.status.equals("skipped")) byReason.computeIfAbsent(reasonGroup(a.reason), k -> new ArrayList<>()).add(x.id + " «" + a.label + "»");
-        if (byReason.isEmpty() && !observe(meta)) s.append("Nada.\n");
+        if (byReason.isEmpty() && !observe(meta)) s.append(Txt.t("Nada.\n","Nothing.\n"));
         for (Map.Entry<String, List<String>> e : byReason.entrySet()) {
             s.append("- **").append(e.getKey()).append("** (").append(e.getValue().size()).append("): ");
             List<String> v = e.getValue();
-            s.append(String.join("; ", v.subList(0, Math.min(8, v.size())))).append(v.size() > 8 ? "; … " + (v.size() - 8) + " más" : "").append("\n");
+            s.append(String.join("; ", v.subList(0, Math.min(8, v.size())))).append(v.size() > 8 ? "; … " + (v.size() - 8) + Txt.t(" más", " more") : "").append("\n");
         }
-        s.append("- **Observaciones repetidas**: ").append(m.duplicateObservations).append(" veces se volvió a una pantalla ya capturada y no se guardó otra imagen.\n");
+        s.append(Txt.t("- **Observaciones repetidas**: ","- **Repeated observations**: ")).append(m.duplicateObservations).append(Txt.t(" veces se volvió a una pantalla ya capturada y no se guardó otra imagen.\n"," times it returned to a screen already captured and no other image was saved.\n"));
 
-        s.append("\n## Errores y avisos\n\n");
+        s.append(Txt.t("\n## Errores y avisos\n\n","\n## Errors and warnings\n\n"));
         boolean any = false;
-        for (ExplorationModel.Event e : m.events) { any = true; s.append("- [").append(e.type).append("] paso ").append(e.step).append(e.screen.isEmpty() ? "" : " (" + e.screen + ")").append(": ").append(e.message).append("\n"); }
-        if (!any) s.append("Sin errores ni avisos.\n");
+        for (ExplorationModel.Event e : m.events) { any = true; s.append("- [").append(e.type).append(Txt.t("] paso ","] step ")).append(e.step).append(e.screen.isEmpty() ? "" : " (" + e.screen + ")").append(": ").append(e.message).append("\n"); }
+        if (!any) s.append(Txt.t("Sin errores ni avisos.\n","No errors or warnings.\n"));
 
-        s.append("\n## Rutas visitadas\n\n").append(String.join(" → ", m.visitedPath.subList(0, Math.min(m.visitedPath.size(), 80)))).append(m.visitedPath.size() > 80 ? " → …" : "").append("\n");
-        s.append("\n## Cobertura\n\n");
+        s.append(Txt.t("\n## Rutas visitadas\n\n","\n## Path followed\n\n")).append(String.join(" → ", m.visitedPath.subList(0, Math.min(m.visitedPath.size(), 80)))).append(m.visitedPath.size() > 80 ? " → …" : "").append("\n");
+        s.append(Txt.t("\n## Cobertura\n\n","\n## Coverage\n\n"));
         if (observe(meta)) {
-            s.append("La cobertura es parcial: solo contiene las pantallas que se pidió capturar mientras la app estaba visible. El motor no abrió, reinició ni pulsó nada. ");
-            s.append("Los campos de texto, contraseñas y ventanas ajenas sobre la app aparecen tapados; las ventanas protegidas de la app pueden salir en negro.\n");
+            s.append(Txt.t("La cobertura es parcial: solo contiene las pantallas que se pidió capturar mientras la app estaba visible. El motor no abrió, reinició ni pulsó nada. ","Coverage is partial: it only contains the screens someone asked to capture while the app was visible. The engine opened, restarted and pressed nothing. "));
+            s.append(Txt.t("Los campos de texto, contraseñas y ventanas ajenas sobre la app aparecen tapados; las ventanas protegidas de la app pueden salir en negro.\n","Text fields, passwords and windows of other apps on top are covered; protected windows of the app may come out black.\n"));
         } else {
-            s.append("La cobertura es parcial por diseño: no se pulsan acciones sensibles, campos de texto, interruptores de ajustes ni elementos repetidos de listas. ");
-            s.append(m.pendingCount() > 0 ? "Quedan " + m.pendingCount() + " acciones pendientes; la sesión puede reanudarse." : "No quedan acciones seguras pendientes.").append("\n");
+            s.append(Txt.t("La cobertura es parcial por diseño: no se pulsan acciones sensibles, campos de texto, interruptores de ajustes ni elementos repetidos de listas. ","Coverage is partial by design: sensitive actions, text fields, setting switches and repeated list items are never pressed. "));
+            s.append(m.pendingCount() > 0 ? Txt.t("Acciones pendientes: ", "Pending actions: ") + m.pendingCount() + Txt.t(". La sesión puede reanudarse.", ". The session can be resumed.") : Txt.t("No quedan acciones seguras pendientes.", "There are no safe actions left.")).append("\n");
         }
         return s.toString();
     }
@@ -123,7 +140,7 @@ public final class AuditReport {
 
     public static String html(ExplorationModel m, Meta meta) {
         StringBuilder h = new StringBuilder("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#171a20;color:#e8e9f0;font:15px sans-serif;padding:20px}img{max-width:100%;max-height:70vh;border-radius:14px}article{display:inline-block;vertical-align:top;width:230px;margin:10px}h2{font-size:15px;margin:6px 0}a{color:#d9b98a}small{color:#a3a9b4}</style><h1>APK Explorer</h1><p>");
-        h.append(ActionPolicy.html(meta.pkg)).append(" · ").append(ActionPolicy.html(meta.status)).append(" · ").append(m.capturedCount()).append(" capturas únicas · ").append(m.duplicateObservations).append(" repeticiones descartadas · ver REPORT.md</p>");
+        h.append(ActionPolicy.html(meta.pkg)).append(" · ").append(ActionPolicy.html(result(meta.status))).append(" · ").append(Txt.captures(m.capturedCount())).append(" · ").append(m.duplicateObservations).append(Txt.t(" repeticiones descartadas · ver REPORT.md</p>", " repeats discarded · see REPORT.md</p>"));
         Map<String, List<ExplorationModel.Screen>> bySection = new LinkedHashMap<>();
         for (ExplorationModel.Screen x : m.screens.values()) if (x.captured) bySection.computeIfAbsent(x.section.isEmpty() ? "general" : x.section, k -> new ArrayList<>()).add(x);
         for (Map.Entry<String, List<ExplorationModel.Screen>> e : bySection.entrySet()) {

@@ -111,6 +111,86 @@ public class ExplorationModelTest {
         }
         assertTrue(reason, reason.startsWith("estancado") || reason.equals("completo"));
     }
+
+    /** Same loop as Engine when a control opens another app: at once, or late, once the tap already looked like it did nothing. */
+    private static void leaveAndReturn(boolean late) {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        app.screens.get("search").items.add(new SimApp.Item("Código fuente", "external", false, false, 40, 700, 680, 820));
+        List<Boolean> openers = new ArrayList<>(); String reason = "pasos";
+        for (int step = 0; step < 300; step++) {
+            if (app.outside && !late) { openers.add(m.externalExit("Chrome")); app.restart(); }
+            SimApp.Obs o = app.observe();
+            ExplorationModel.Seen seen = m.observe(o.sig, o.hash, o.cands, o.title, o.section);
+            if (seen.isNew) { captures.add(seen.screen.title); m.markCaptured(seen.screen, "x.png", "x.xml"); }
+            ExplorationModel.Decision d = m.next(o.cands);
+            if (d.type == ExplorationModel.Decision.Type.STOP) { reason = d.reason; break; }
+            if (app.outside) { openers.add(m.externalExit("Chrome")); app.restart(); continue; }
+            m.performed(d);
+            if (d.type == ExplorationModel.Decision.Type.CLICK) app.click(d.act.label);
+            else if (d.type == ExplorationModel.Decision.Type.BACK) app.back();
+            else app.restart();
+        }
+        assertEquals("completo", reason);
+        assertEquals("every screen is still captured", 9, captures.size());
+        assertEquals("the control is known, and tapped once", Collections.singletonList(true), openers);
+        assertEquals(1, Collections.frequency(app.clicked, "Código fuente"));
+        assertEquals(1, m.externalExits);
+        for (ExplorationModel.Screen s : m.screens.values()) for (ExplorationModel.Act a : s.acts) if (a.label.equals("Código fuente")) assertEquals("sale de la app (Chrome)", a.reason);
+        int out = 0;
+        for (ExplorationModel.Edge e : m.edges) if (e.label.equals("Código fuente")) { assertEquals("externo", e.outcome); out++; }
+        assertEquals(1, out);
+    }
+    @Test public void aControlThatOpensAnotherAppDoesNotEndTheRun() { leaveAndReturn(false); }
+    @Test public void anotherAppThatOpensLateIsBlamedOnTheControlThatOpenedIt() { leaveAndReturn(true); }
+
+    /** NoteShot, 26-12-2026: the menu of a card looks like the page behind it, and the run ended there with everything else pending. */
+    @Test public void aMenuThatLooksLikeThePageBehindItDoesNotEndTheRun() {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        SimApp.Scr menu = app.add(new SimApp.Scr("menu", ""));
+        menu.items.add(new SimApp.Item("Renombrar", "menu", false, false, 400, 400, 700, 480));
+        menu.items.add(new SimApp.Item("Eliminar", "menu", false, false, 400, 480, 700, 560));
+        app.over.put("menu", "home"); app.screens.get("home").tab = "";
+        app.screens.get("home").items.add(0, new SimApp.Item("Más acciones", "menu", false, false, 640, 200, 710, 270));
+        assertEquals("completo", run(m, app, captures, 300, 99));
+        assertEquals(10, captures.size());
+        assertTrue("the menu is named after what opened it: " + captures, captures.contains("Más acciones"));
+        assertFalse(app.clicked.contains("Eliminar"));
+        assertEquals(0, m.pendingCount());
+        for (ExplorationModel.Act a : m.screens.get("s001").acts) assertFalse("controls of the menu belong to the menu", a.label.equals("Renombrar"));
+    }
+
+    /** An editor whose first text is a tool name far from the top is called like the control that opened it. */
+    @Test public void aLooseTitleGivesWayToAShortOpener() {
+        assertEquals("Recortar", ExplorationModel.titleOr("A", true, " Recortar "));
+        assertEquals("Ajustes", ExplorationModel.titleOr("Ajustes", false, "Más opciones"));
+        assertEquals("Lápiz", ExplorationModel.titleOr("Lápiz", true, ""));
+        assertEquals("Lápiz", ExplorationModel.titleOr("Lápiz", true, "Activo App de plantas 6 capturas Más acciones Actualizado: 14:34"));
+        assertEquals("Más acciones", ExplorationModel.titleOr("", false, "Más acciones"));
+    }
+
+    /** A route that is missing once is tried again after a restart instead of giving up the screens behind it. */
+    @Test public void aRouteMissingForAMomentIsRecovered() {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        assertEquals("limite", run(m, app, captures, 300, 5));
+        m.current = "s001";
+        ExplorationModel.Decision d = m.next(new ArrayList<>());
+        assertEquals(ExplorationModel.Decision.Type.RESTART, d.type);
+        for (ExplorationModel.Screen s : m.screens.values()) for (ExplorationModel.Act a : s.acts) assertTrue(a.label + " was retired in one go", a.broken < 2);
+        m.performed(d); app.restart();
+        assertEquals("completo", run(m, app, captures, 300, 99));
+        assertEquals(9, captures.size());
+    }
+
+    @Test public void screensLeftBehindAreNotCalledComplete() {
+        ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();
+        assertEquals("limite", run(m, app, captures, 300, 3));
+        SimApp.Scr start = app.add(new SimApp.Scr("start", "Bienvenida", "Ya no se puede volver", "La sesión se cerró", "Inténtalo más tarde"));
+        app.root = start.id; app.restart();
+        String reason = run(m, app, captures, 300, 99);
+        assertEquals("sin ruta fiable hacia las pantallas pendientes", reason);
+        assertTrue("restarts: " + m.restarts, m.restarts <= 2);
+    }
+
     @Test public void aTabWhoseDestinationIsKnownIsNotClickedFromEveryScreen() {
         ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp();
         assertEquals("completo", run(m, app, new ArrayList<>(), 300, 99));

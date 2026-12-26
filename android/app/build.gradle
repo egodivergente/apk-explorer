@@ -1,16 +1,28 @@
 plugins { id 'com.android.application' }
 def revision = providers.gradleProperty('explorerRevision').getOrElse('local')
+// The Play bundle must not point people to apps or APKs outside the store.
+def forPlay = gradle.startParameter.taskNames.any { it == 'ciRelease' || it.endsWith('bundleRelease') }
 android {
     namespace 'com.egodivergente.apkexplorer'
-    compileSdk 35
+    compileSdk 36
     defaultConfig {
-        applicationId 'com.egodivergente.apkexplorer'; minSdk 34; targetSdk 35
-        versionCode 8; versionName '0.5.2-preview'
+        applicationId 'com.egodivergente.apkexplorer'; minSdk 34; targetSdk 36
+        versionCode 9; versionName '1.0.0'
         buildConfigField 'String', 'SOURCE_REVISION', '"' + revision.replaceAll('[^A-Za-z0-9._-]', '') + '"'
+        resValue 'bool', 'show_promo', (!forPlay).toString()
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
     }
     buildFeatures { aidl true; buildConfig true }
     lint { textReport true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // Most tests read the Spanish texts; the English ones switch the language themselves.
+    testOptions { unitTests.all { systemProperty 'user.language', 'es' } }
 }
 dependencies {
     implementation 'dev.rikka.shizuku:api:13.1.5'

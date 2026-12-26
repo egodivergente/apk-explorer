@@ -103,6 +103,21 @@ public class ObserveContractTest {
         }
     }
 
+    @Test public void repeatingKeepsTheSameScreensAsTheReference() throws Exception {
+        assertEquals("[0, 1, 2, 3]", ActionPolicy.captureSteps(new JSONObject(plan(3, null))).toString());
+        JSONArray states = new JSONArray();
+        for (Object step : new Object[]{0, 5, 2, 2, 99, "1"}) states.put(new JSONObject().put("route_step", step));
+        states.put(new JSONObject()).put("x");
+        String marked = ActionPolicy.withCaptureSteps(new JSONObject(plan(6, null)), states).toString();
+        assertEquals("[0, 2, 5]", ActionPolicy.captureSteps(ActionPolicy.parsePlan(marked, PKG)).toString());
+        assertTrue(ArchiveValidator.validateRoute(marked).getBoolean("ok"));
+        assertFalse(ActionPolicy.withCaptureSteps(new JSONObject(plan(3, null)), null).has("capture_steps"));
+        for (Object bad : new Object[]{new JSONArray(), new JSONArray().put(4), new JSONArray().put(-1), new JSONArray().put("1"), "0", JSONObject.NULL}) {
+            String broken = new JSONObject(plan(3, null)).put("capture_steps", bad).toString();
+            try { ActionPolicy.parsePlan(broken, PKG); fail("accepted capture_steps=" + bad); } catch (IllegalArgumentException expected) {}
+        }
+    }
+
     @Test public void exportOnlyContainsExpectedEntryNames() {
         for (String ok : new String[]{"screens/pantalla/001-inicio.png", "screens/biblioteca/012-biblioteca-videos.xml", "screens/a/1000-b.png", "screen-0001.png"})
             assertTrue(ok, ActionPolicy.exportableEntry(ok));
@@ -131,6 +146,13 @@ public class ObserveContractTest {
         assertEquals("límite de capturas (5)", AuditReport.terminalReason("finished_partial", "límite de capturas (5)"));
         for (String st : new String[]{"stopped", "error", "external_boundary", "replay_complete", "finished_partial"})
             assertFalse(st, AuditReport.terminalReason(st, "").isEmpty());
+    }
+
+    @Test public void screensDoNotRepeatThatThePersonStopped() {
+        assertEquals("", AuditReport.shownReason("stopped", ""));
+        assertEquals("", AuditReport.shownReason("finished_partial", "observación terminada por la persona"));
+        assertEquals("", AuditReport.shownReason("", ""));
+        assertEquals("límite de capturas (5)", AuditReport.shownReason("finished_partial", "límite de capturas (5)"));
     }
 
     @Test public void observeReportSaysPartialAndNothingWasPressed() {

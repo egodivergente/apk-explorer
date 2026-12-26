@@ -1,12 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="ExplorerTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#D9B98A</item>
-        <item name="android:windowBackground">#171A20</item>
-        <item name="android:colorBackground">#171A20</item>
-        <item name="android:statusBarColor">#171A20</item>
-        <item name="android:navigationBarColor">#171A20</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorPrimary">@color/background</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="android:colorBackgroundFloating">@color/surface</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:alertDialogTheme">@style/ExplorerDialog</item>
+        <item name="android:popupMenuStyle">@style/ExplorerMenu</item>
+    </style>
+
+    <style name="ExplorerDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorBackgroundFloating">@color/surface</item>
+        <item name="android:windowBackground">@drawable/dialog_background</item>
+        <item name="android:windowTitleStyle">@style/ExplorerDialogTitle</item>
+        <item name="android:buttonBarButtonStyle">@style/ExplorerDialogButton</item>
+    </style>
+
+    <style name="ExplorerDialogTitle" parent="android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:maxLines">3</item>
+    </style>
+
+    <style name="ExplorerDialogButton" parent="android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/accent</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="ExplorerMenu" parent="android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/menu_background</item>
     </style>
 </resources>

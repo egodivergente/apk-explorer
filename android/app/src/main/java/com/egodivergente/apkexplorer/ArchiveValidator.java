@@ -19,6 +19,8 @@ public final class ArchiveValidator {
 
     private ArchiveValidator(){}
 
+    static String invalid(){return Txt.t("El archivo no es una sesión válida.","The file is not a valid session.");}
+
     /** Rejects absolute, traversal, backslash, empty-segment or otherwise unexpected names. */
     static boolean safeName(String name){
         if(name==null||name.isEmpty()||name.length()>MAX_NAME)return false;
@@ -41,8 +43,8 @@ public final class ArchiveValidator {
     }
 
     private static void check(File file,JSONObject r,List<String> errors,List<String> warnings)throws JSONException{
-        if(file==null||!file.isFile()){errors.add("No se encuentra el ZIP.");return;}
-        if(file.length()>MAX_TOTAL_BYTES){errors.add("El ZIP es demasiado grande.");return;}
+        if(file==null||!file.isFile()){errors.add(Txt.t("No se encuentra el ZIP.","The ZIP was not found."));return;}
+        if(file.length()>MAX_TOTAL_BYTES){errors.add(Txt.t("El ZIP es demasiado grande.","The ZIP is too large."));return;}
         Map<String,byte[]> json=new HashMap<>();
         Set<String> names=new HashSet<>();
         try(ZipFile zip=new ZipFile(file)){
@@ -51,12 +53,12 @@ public final class ArchiveValidator {
             Enumeration<? extends ZipEntry> all=zip.entries();
             while(all.hasMoreElements()){
                 ZipEntry e=all.nextElement();
-                if(++count>MAX_ENTRIES){errors.add("El ZIP tiene demasiados archivos.");return;}
+                if(++count>MAX_ENTRIES){errors.add(Txt.t("El ZIP tiene demasiados archivos.","The ZIP has too many files."));return;}
                 String name=e.getName();
-                if(e.isDirectory()){errors.add("Carpeta inesperada en el ZIP: "+printable(name));continue;}
-                if(!safeName(name)){errors.add("Ruta no admitida en el ZIP: "+printable(name));continue;}
-                if(!names.add(name)||!folded.add(name.toLowerCase(Locale.ROOT))){errors.add("Ruta duplicada o ambigua en el ZIP: "+name);continue;}
-                if(e.getSize()>MAX_ENTRY_BYTES){errors.add("Archivo demasiado grande: "+name);continue;}
+                if(e.isDirectory()){errors.add(Txt.t("Carpeta inesperada en el ZIP: ","Unexpected folder in the ZIP: ")+printable(name));continue;}
+                if(!safeName(name)){errors.add(Txt.t("Ruta no admitida en el ZIP: ","Path not allowed in the ZIP: ")+printable(name));continue;}
+                if(!names.add(name)||!folded.add(name.toLowerCase(Locale.ROOT))){errors.add(Txt.t("Ruta duplicada o ambigua en el ZIP: ","Duplicate or ambiguous path in the ZIP: ")+name);continue;}
+                if(e.getSize()>MAX_ENTRY_BYTES){errors.add(Txt.t("Archivo demasiado grande: ","File too large: ")+name);continue;}
                 long limit=name.endsWith(".json")?MAX_JSON_BYTES:MAX_ENTRY_BYTES;
                 ByteArrayOutputStream keep=name.endsWith(".json")&&!name.equals("exploration.json")?new ByteArrayOutputStream():null;
                 CRC32 crc=new CRC32();long n=0;
@@ -64,53 +66,53 @@ public final class ArchiveValidator {
                     byte[] b=new byte[8192];int k;
                     while((k=in.read(b))!=-1){
                         n+=k;total+=k;
-                        if(n>limit){errors.add("Archivo demasiado grande: "+name);break;}
-                        if(total>MAX_TOTAL_BYTES){errors.add("El contenido del ZIP es demasiado grande.");return;}
+                        if(n>limit){errors.add(Txt.t("Archivo demasiado grande: ","File too large: ")+name);break;}
+                        if(total>MAX_TOTAL_BYTES){errors.add(Txt.t("El contenido del ZIP es demasiado grande.","The contents of the ZIP are too large."));return;}
                         crc.update(b,0,k);if(keep!=null)keep.write(b,0,k);
                     }
                 }
                 if(n>limit)continue;
-                if(e.getCrc()==-1||crc.getValue()!=e.getCrc()){errors.add("CRC incorrecto: "+name);continue;}
-                if(e.getSize()!=-1&&e.getSize()!=n){errors.add("Tamaño incorrecto: "+name);continue;}
+                if(e.getCrc()==-1||crc.getValue()!=e.getCrc()){errors.add(Txt.t("CRC incorrecto: ","Damaged file: ")+name);continue;}
+                if(e.getSize()!=-1&&e.getSize()!=n){errors.add(Txt.t("Tamaño incorrecto: ","Wrong size: ")+name);continue;}
                 if(keep!=null)json.put(name,keep.toByteArray());
             }
             r.put("entries",count);
-        }catch(IOException e){errors.add("El ZIP está dañado o no se puede leer.");return;}
+        }catch(IOException e){errors.add(Txt.t("El ZIP está dañado o no se puede leer.","The ZIP is damaged or cannot be read."));return;}
         if(!errors.isEmpty())return;
         byte[] agentBytes=json.get("agent.json");
-        if(agentBytes==null){errors.add("Falta agent.json.");return;}
+        if(agentBytes==null){errors.add(Txt.t("Falta agent.json.","agent.json is missing."));return;}
         JSONObject agent;
-        try{agent=new JSONObject(new String(agentBytes,StandardCharsets.UTF_8));}catch(JSONException e){errors.add("agent.json no es válido.");return;}
+        try{agent=new JSONObject(new String(agentBytes,StandardCharsets.UTF_8));}catch(JSONException e){errors.add(Txt.t("agent.json no es válido.","agent.json is not valid."));return;}
         int schema=agent.optInt("schema",0);r.put("schema",schema);
-        if(schema!=AGENT_SCHEMA){errors.add("Versión de captura no admitida: "+schema);return;}
+        if(schema!=AGENT_SCHEMA){errors.add(Txt.t("Versión de captura no admitida: ","Capture version not supported: ")+schema);return;}
         String pkg=agent.optString("package","");
-        if(!PACKAGE.matcher(pkg).matches()){errors.add("Paquete no válido en agent.json.");return;}
+        if(!PACKAGE.matcher(pkg).matches()){errors.add(Txt.t("Paquete no válido en agent.json.","Invalid package in agent.json."));return;}
         r.put("package",pkg).put("app_version",agent.optString("app_version","")).put("created_at",agent.optLong("started_at",0));
         String status=agent.optString("status","");r.put("status",status);
-        if(!STATUSES.contains(status))errors.add("Estado desconocido en agent.json: "+printable(status));
-        else if(status.equals("error"))warnings.add("La captura terminó con error; evidencia parcial: "+printable(agent.optString("error","sin detalle")));
+        if(!STATUSES.contains(status))errors.add(Txt.t("Estado desconocido en agent.json: ","Unknown status in agent.json: ")+printable(status));
+        else if(status.equals("error"))warnings.add(Txt.t("Captura parcial. ","Partial capture. ")+printable(agent.optString("error",Txt.t("sin detalle","no details"))));
         r.put("mode",modeOf(agent));
-        if(!(agent.opt("environment") instanceof JSONObject))warnings.add("La captura no indica su entorno.");
+        if(!(agent.opt("environment") instanceof JSONObject))warnings.add(Txt.t("La captura no indica su entorno.","The capture does not state its environment."));
         JSONArray states=agent.optJSONArray("states");
-        if(states==null||states.length()==0){errors.add("La captura no contiene pantallas.");return;}
-        if(states.length()>MAX_STATES){errors.add("Demasiadas pantallas en agent.json.");return;}
+        if(states==null||states.length()==0){errors.add(Txt.t("La captura no contiene pantallas.","The capture has no screens."));return;}
+        if(states.length()>MAX_STATES){errors.add(Txt.t("Demasiadas pantallas en agent.json.","Too many screens in agent.json."));return;}
         boolean truncated=agent.optBoolean("route_truncated");
         int stepLimit=truncated?Integer.MAX_VALUE:MAX_ROUTE_STEPS;
         Object total=agent.opt("route_total_steps");
         if(total!=null){
-            if(!(total instanceof Integer)||(Integer)total<0||((Integer)total>MAX_ROUTE_STEPS)!=truncated){errors.add("agent.json: total de pasos del recorrido no válido.");return;}
+            if(!(total instanceof Integer)||(Integer)total<0||((Integer)total>MAX_ROUTE_STEPS)!=truncated){errors.add(Txt.t("agent.json: total de pasos del recorrido no válido.","agent.json: invalid total of run steps."));return;}
             stepLimit=(Integer)total;r.put("route_total_steps",total);
         }
         Set<String> images=new HashSet<>();
         for(int i=0;i<states.length();i++){
             JSONObject s=states.optJSONObject(i);
-            if(s==null){errors.add("Pantalla "+(i+1)+" no válida.");continue;}
+            if(s==null){errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(" no válida."," is not valid."));continue;}
             String image=s.optString("image",""),xml=s.optString("xml","");
-            if(!image.endsWith(".png")||!names.contains(image)){errors.add("Pantalla "+(i+1)+": falta la imagen.");continue;}
-            if(!images.add(image))errors.add("Pantalla "+(i+1)+": imagen repetida.");
-            if(!xml.isEmpty()&&(!xml.endsWith(".xml")||!names.contains(xml)))errors.add("Pantalla "+(i+1)+": falta el XML.");
+            if(!image.endsWith(".png")||!names.contains(image)){errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": falta la imagen.",": the image is missing."));continue;}
+            if(!images.add(image))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": imagen repetida.",": repeated image."));
+            if(!xml.isEmpty()&&(!xml.endsWith(".xml")||!names.contains(xml)))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": falta el XML.",": the XML is missing."));
             Object step=s.opt("route_step");
-            if(step!=null&&!(step instanceof Integer&&(Integer)step>=0&&(Integer)step<=stepLimit))errors.add("Pantalla "+(i+1)+": paso de recorrido no válido.");
+            if(step!=null&&!(step instanceof Integer&&(Integer)step>=0&&(Integer)step<=stepLimit))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": paso de recorrido no válido.",": invalid run step."));
         }
         r.put("captures",states.length());
         byte[] routeBytes=json.get("route.json");
@@ -120,11 +122,11 @@ public final class ArchiveValidator {
             r.put("route_steps",route.optInt("steps"));
             truncated|=route.optBoolean("truncated");
             if(route.optBoolean("ok")){
-                if(!route.optString("package").equals(pkg))errors.add("route.json pertenece a otra app.");
-                else if(status.equals("error"))warnings.add("El recorrido de una captura fallida no se puede repetir.");
-                else if(truncated)warnings.add("El recorrido está truncado: solo conserva los primeros "+route.optInt("steps")+" pasos y no se puede repetir completo.");
+                if(!route.optString("package").equals(pkg))errors.add(Txt.t("route.json pertenece a otra app.","route.json belongs to another app."));
+                else if(status.equals("error"))warnings.add(Txt.t("El recorrido de una captura fallida no se puede repetir.","The run of a failed capture cannot be repeated."));
+                else if(truncated)warnings.add(Txt.t("El recorrido está truncado: solo conserva los primeros ","The run is cut short: it only keeps the first ")+route.optInt("steps")+Txt.t(" pasos y no se puede repetir completo."," steps and cannot be repeated whole."));
                 else r.put("route_ok",true);
-            }else if(!r.getString("mode").equals("observe"))warnings.add("El recorrido no se puede repetir: "+route.getJSONArray("errors").optString(0));
+            }else if(!r.getString("mode").equals("observe"))warnings.add(Txt.t("El recorrido no se puede repetir: ","The run cannot be repeated: ")+route.getJSONArray("errors").optString(0));
         }
         r.put("route_truncated",truncated);
     }
@@ -147,32 +149,32 @@ public final class ArchiveValidator {
     }
 
     private static void routeChecks(String text,JSONObject r,List<String> errors)throws JSONException{
-        if(text==null||text.isEmpty()){errors.add("No hay recorrido.");return;}
-        if(text.getBytes(StandardCharsets.UTF_8).length>MAX_JSON_BYTES){errors.add("Recorrido demasiado grande.");return;}
+        if(text==null||text.isEmpty()){errors.add(Txt.t("No hay recorrido.","There is no run."));return;}
+        if(text.getBytes(StandardCharsets.UTF_8).length>MAX_JSON_BYTES){errors.add(Txt.t("Recorrido demasiado grande.","The run is too large."));return;}
         JSONObject route;
-        try{route=new JSONObject(text);}catch(JSONException e){errors.add("Recorrido no válido.");return;}
-        if(!(route.opt("schema") instanceof Integer)||route.getInt("schema")!=ROUTE_SCHEMA){errors.add("Versión de recorrido no admitida.");return;}
+        try{route=new JSONObject(text);}catch(JSONException e){errors.add(Txt.t("Recorrido no válido.","The run is not valid."));return;}
+        if(!(route.opt("schema") instanceof Integer)||route.getInt("schema")!=ROUTE_SCHEMA){errors.add(Txt.t("Versión de recorrido no admitida.","Run version not supported."));return;}
         String mode=route.optString("mode","");
-        if(mode.equals("observe")||mode.equals("manual")){errors.add("Una captura manual no se puede repetir.");return;}
+        if(mode.equals("observe")||mode.equals("manual")){errors.add(Txt.t("Una captura manual no se puede repetir.","A manual capture cannot be repeated."));return;}
         String pkg=route.optString("package","");
-        if(!PACKAGE.matcher(pkg).matches()){errors.add("Paquete no válido en el recorrido.");return;}
+        if(!PACKAGE.matcher(pkg).matches()){errors.add(Txt.t("Paquete no válido en el recorrido.","Invalid package in the run."));return;}
         r.put("package",pkg);
         JSONArray steps=route.optJSONArray("steps");
-        if(steps==null){errors.add("El recorrido no tiene pasos.");return;}
+        if(steps==null){errors.add(Txt.t("El recorrido no tiene pasos.","The run has no steps."));return;}
         r.put("steps",steps.length());
-        if(steps.length()==0){errors.add("El recorrido no tiene pasos.");return;}
-        if(steps.length()>MAX_ROUTE_STEPS){errors.add("El recorrido supera "+MAX_ROUTE_STEPS+" pasos.");return;}
+        if(steps.length()==0){errors.add(Txt.t("El recorrido no tiene pasos.","The run has no steps."));return;}
+        if(steps.length()>MAX_ROUTE_STEPS){errors.add(Txt.t("El recorrido supera ","The run is longer than ")+MAX_ROUTE_STEPS+Txt.t(" pasos."," steps."));return;}
         for(int i=0;i<steps.length();i++){
             JSONObject step=steps.optJSONObject(i);
             String kind=step==null?"":step.optString("kind","");
-            if(!KINDS.contains(kind)){errors.add("Paso "+i+": acción desconocida.");return;}
-            if(kind.equals("click")&&!(step.opt("label") instanceof String&&step.opt("resource_id") instanceof String&&step.opt("class") instanceof String)){errors.add("Paso "+i+": selector incompleto.");return;}
+            if(!KINDS.contains(kind)){errors.add(Txt.t("Paso ","Step ")+i+Txt.t(": acción desconocida.",": unknown action."));return;}
+            if(kind.equals("click")&&!(step.opt("label") instanceof String&&step.opt("resource_id") instanceof String&&step.opt("class") instanceof String)){errors.add(Txt.t("Paso ","Step ")+i+Txt.t(": selector incompleto.",": incomplete selector."));return;}
         }
         Object marker=route.opt("truncated");
         if(marker!=null&&!Boolean.FALSE.equals(marker)){
             r.put("truncated",true);
             Object total=route.opt("total_steps");
-            errors.add("El recorrido está truncado: solo conserva los primeros "+steps.length()+(total instanceof Integer?" de "+total:"")+" pasos y no se puede repetir completo.");
+            errors.add(Txt.t("El recorrido está truncado: solo conserva los primeros ","The run is cut short: it only keeps the first ")+steps.length()+(total instanceof Integer?Txt.t(" de "," of ")+total:"")+Txt.t(" pasos y no se puede repetir completo."," steps and cannot be repeated whole."));
         }
     }
 

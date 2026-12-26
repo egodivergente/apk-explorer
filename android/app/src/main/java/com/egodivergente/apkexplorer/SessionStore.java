@@ -28,6 +28,7 @@ public final class SessionStore {
     static final int INDEX_VERSION=1;
     static final long MAX_IMPORT_BYTES=ArchiveValidator.MAX_TOTAL_BYTES;
     private static final Pattern ID=Pattern.compile("[0-9]{8}-[0-9]{9}-[0-9a-z]{1,8}");
+    private static final String[] LEGACY={"inspection.zip","baseline.zip"};
     private final File filesDir, dir;
     private final Map<String,JSONObject> reports=new HashMap<>();
 
@@ -42,7 +43,7 @@ public final class SessionStore {
 
     SessionStore(File filesDir){this.filesDir=filesDir;dir=new File(filesDir,"sessions");}
 
-    private void ensureDir()throws IOException{if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("No se pudo crear el almacén de sesiones");}
+    private void ensureDir()throws IOException{if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException(Txt.t("No se pudo crear la carpeta de sesiones.","The sessions folder couldn't be created."));}
 
     public synchronized File importArchive(InputStream in)throws IOException{
         ensureDir();
@@ -50,7 +51,7 @@ public final class SessionStore {
         try{
             try(OutputStream out=new FileOutputStream(tmp)){
                 byte[] b=new byte[8192];int n;long total=0;
-                while((n=in.read(b))!=-1){total+=n;if(total>MAX_IMPORT_BYTES)throw new IOException("El ZIP es demasiado grande.");out.write(b,0,n);}
+                while((n=in.read(b))!=-1){total+=n;if(total>MAX_IMPORT_BYTES)throw new IOException(Txt.t("El archivo es demasiado grande.","The file is too large."));out.write(b,0,n);}
             }
             return publish(tmp);
         }finally{if(tmp.exists())tmp.delete();}
@@ -58,7 +59,7 @@ public final class SessionStore {
 
     private File publish(File tmp)throws IOException{
         JSONObject report=ArchiveValidator.validate(tmp);
-        if(!report.optBoolean("ok"))throw new IOException(report.optJSONArray("errors").optString(0,"ZIP no válido."));
+        if(!report.optBoolean("ok"))throw new IOException(report.optJSONArray("errors").optString(0,ArchiveValidator.invalid()));
         String id=newId();
         File target=new File(dir,id+".zip");
         Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);
@@ -76,7 +77,7 @@ public final class SessionStore {
         ensureDir();
         File marks=new File(dir,"legacy.json");
         JSONObject done=readJson(marks);
-        for(String name:new String[]{"inspection.zip","baseline.zip"}){
+        for(String name:LEGACY){
             File legacy=new File(filesDir,name);
             if(!legacy.isFile())continue;
             String stamp=legacy.length()+":"+legacy.lastModified();
@@ -114,6 +115,12 @@ public final class SessionStore {
         return null;
     }
 
+    /** No saved session of the same app and kind is newer: its working copy is the one still in use. */
+    public synchronized boolean latestOfKind(Session x){
+        for(Session o:list())if(o.pkg.equals(x.pkg)&&o.mode.equals(x.mode)&&o.createdAt>x.createdAt)return false;
+        return true;
+    }
+
     public synchronized File latest(){List<Session> all=list();return all.isEmpty()?null:all.get(0).file;}
 
     public synchronized File byId(String id){
@@ -126,18 +133,28 @@ public final class SessionStore {
 
     public synchronized void setReference(File file)throws IOException{
         String id=idOf(file);
-        if(id==null||byId(id)==null)throw new IOException("La referencia debe ser una sesión válida guardada.");
+        if(id==null||byId(id)==null)throw new IOException(Txt.t("La referencia tiene que ser una sesión guardada.","The reference has to be a saved session."));
         try{writeJson(new File(dir,"reference.json"),new JSONObject().put("id",id));}catch(JSONException e){throw new IOException(e);}
     }
 
     public synchronized void delete(File file)throws IOException{
         String id=idOf(file);
-        if(id==null)throw new IOException("Solo se pueden borrar sesiones guardadas.");
+        if(id==null)throw new IOException(Txt.t("Solo se pueden borrar sesiones guardadas.","Only saved sessions can be deleted."));
         File target=new File(dir,id+".zip");
-        if(id.equals(referenceId())&&!new File(dir,"reference.json").delete())throw new IOException("No se pudo quitar la referencia.");
-        if(target.exists()&&!target.delete())throw new IOException("No se pudo borrar la sesión.");
+        if(id.equals(referenceId())&&!new File(dir,"reference.json").delete())throw new IOException(Txt.t("No se pudo quitar la referencia.","The reference couldn't be removed."));
+        if(target.exists()&&!target.delete())throw new IOException(Txt.t("No se pudo borrar la sesión.","The session couldn't be deleted."));
         loadIndex();reports.remove(id);
         try{JSONObject index=new JSONObject();for(Map.Entry<String,JSONObject> e:reports.entrySet())index.put(e.getKey(),e.getValue());writeJson(new File(dir,"index.json"),index);}catch(Exception ignored){}
+    }
+
+    /** Deletes every session, the reference, the index and the 0.4 originals; fails if anything is left behind. */
+    public synchronized void wipe()throws IOException{
+        reports.clear();indexLoaded=true;
+        boolean clean=true;
+        File[] files=dir.listFiles();
+        if(files!=null)for(File f:files)clean&=f.delete();
+        for(String name:LEGACY){File f=new File(filesDir,name);clean&=!f.exists()||f.delete();}
+        if(!clean)throw new IOException(Txt.t("No se pudo borrar todo. Vuelve a intentarlo.","Not everything could be deleted. Try again."));
     }
 
     /** Id of a file that lives directly in this store, or null. */

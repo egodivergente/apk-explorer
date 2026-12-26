@@ -38,7 +38,7 @@ public class ComparisonPlanTest {
         after.getJSONObject("environment").put("font_scale","1.3");after.put("app_version","2.0");
         ComparisonView.Plan p=ComparisonView.plan(before,after);
         assertEquals(1,p.pairs.size());
-        assertTrue(p.warnings.toString(),p.warnings.stream().anyMatch(w->w.contains("font_scale")));
+        assertTrue(p.warnings.toString(),p.warnings.stream().anyMatch(w->w.contains("tamaño de letra")));
         assertTrue(p.warnings.toString(),p.warnings.stream().anyMatch(w->w.startsWith("Versión distinta")));
     }
 
@@ -54,7 +54,7 @@ public class ComparisonPlanTest {
         after.getJSONObject("environment").put("density_dpi",480);
         ComparisonView.Plan p=ComparisonView.plan(before,after);
         assertTrue(p.manual);assertTrue(p.pairs.isEmpty());
-        assertTrue(p.warnings.stream().anyMatch(w->w.contains("density_dpi")));
+        assertTrue(p.warnings.stream().anyMatch(w->w.contains("densidad")));
     }
 
     @Test public void observeCapturesRequireManualPairing()throws Exception{
@@ -90,11 +90,29 @@ public class ComparisonPlanTest {
         assertTrue(p.warnings.stream().noneMatch(w->w.contains("truncado")));
     }
 
+    @Test public void runsThatNeverPressedAnythingStillShareTheirFirstScreen()throws Exception{
+        ComparisonView.Plan p=ComparisonView.plan(ArchiveFixtures.agent("com.example.app","finished_partial",new JSONArray(),0),ArchiveFixtures.agent("com.example.app","finished_partial",new JSONArray(),0));
+        assertFalse(p.manual);
+        assertEquals(1,p.pairs.size());
+    }
+
     @Test public void gallerySectionsFollowCaptureOrder()throws Exception{
         JSONObject agent=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0,1);
         agent.getJSONArray("states").getJSONObject(1).put("section","ajustes");
         LinkedHashMap<String,List<GalleryView.Shot>> s=GalleryView.sections(agent);
         assertEquals(Arrays.asList("inicio","ajustes"),new ArrayList<>(s.keySet()));
         assertEquals(1,s.get("ajustes").get(0).index);
+    }
+
+    @Test public void galleryRowsStartEachSectionOnItsOwnLine()throws Exception{
+        JSONObject agent=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0,1,2,3,4);
+        agent.getJSONArray("states").getJSONObject(4).put("section","ajustes");
+        List<Object> rows=GalleryView.rows(GalleryView.sections(agent),3);
+        assertEquals("inicio · 4",rows.get(0));
+        assertEquals(3,((List<?>)rows.get(1)).size());
+        assertEquals(1,((List<?>)rows.get(2)).size());
+        assertEquals("ajustes · 1",rows.get(3));
+        assertEquals(4,((GalleryView.Shot)((List<?>)rows.get(4)).get(0)).index);
+        assertEquals(5,rows.size());
     }
 }

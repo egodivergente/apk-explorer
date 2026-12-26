@@ -35,7 +35,7 @@ final class ExportReview {
     private ExportReview(){}
 
     static final class Item {
-        final String image, xml; final int routeStep; final List<String> risks=new ArrayList<>();
+        final String image, xml; final int routeStep; String title=""; final List<String> risks=new ArrayList<>();
         Item(String image,String xml,int routeStep){this.image=image;this.xml=xml;this.routeStep=routeStep;}
     }
 
@@ -52,16 +52,16 @@ final class ExportReview {
     // ---------- archive logic (no Android types, unit tested) ----------
 
     static ExportPlan inspect(ZipFile zip)throws IOException{
-        if(zip.size()>MAX_ENTRIES)throw new IOException("El ZIP tiene demasiados archivos.");
+        if(zip.size()>MAX_ENTRIES)throw new IOException(Txt.t("El ZIP tiene demasiados archivos.","The ZIP has too many files."));
         JSONObject agent;
         try{agent=new JSONObject(new String(read(zip,"agent.json",MAX_JSON_BYTES),StandardCharsets.UTF_8));}
-        catch(JSONException e){throw new IOException("agent.json no es válido.");}
-        if(agent.optInt("schema",0)!=2)throw new IOException("Versión de captura no admitida. Haz una nueva exploración.");
+        catch(JSONException e){throw new IOException(Txt.t("agent.json no es válido.","agent.json is not valid."));}
+        if(agent.optInt("schema",0)!=2)throw new IOException(Txt.t("Versión de captura no admitida. Haz una nueva exploración.","Capture version not supported. Run a new session."));
         ExportPlan s=new ExportPlan();
         s.pkg=agent.optString("package","");
-        if(s.pkg.length()>MAX_NAME||!PACKAGE.matcher(s.pkg).matches())throw new IOException("Paquete no válido en la captura.");
+        if(s.pkg.length()>MAX_NAME||!PACKAGE.matcher(s.pkg).matches())throw new IOException(Txt.t("Paquete no válido en la captura.","Invalid package in the capture."));
         String status=agent.optString("status","");
-        if(!STATUSES.contains(status))throw new IOException("Estado de captura desconocido.");
+        if(!STATUSES.contains(status))throw new IOException(Txt.t("Estado de captura desconocido.","Unknown capture status."));
         s.status=status;
         s.failed=status.equals("error");
         String version=agent.optString("app_version","");
@@ -71,8 +71,8 @@ final class ExportReview {
         s.replay=agent.optBoolean("replay",false);
         s.environment=environment(agent.optJSONObject("environment"));
         JSONArray states=agent.optJSONArray("states");
-        if(states==null||states.length()==0)throw new IOException("La captura no contiene pantallas.");
-        if(states.length()>MAX_STATES)throw new IOException("Demasiadas pantallas en la captura.");
+        if(states==null||states.length()==0)throw new IOException(Txt.t("La captura no contiene pantallas.","The capture has no screens."));
+        if(states.length()>MAX_STATES)throw new IOException(Txt.t("Demasiadas pantallas en la captura.","Too many screens in the capture."));
         s.routeTruncated=agent.optBoolean("route_truncated");
         Object total=agent.opt("route_total_steps");
         if(s.routeTruncated&&total instanceof Integer&&(Integer)total>MAX_ROUTE_STEPS)s.routeTotal=(Integer)total;
@@ -80,22 +80,24 @@ final class ExportReview {
         Set<String> seen=new HashSet<>();
         for(int i=0;i<states.length();i++){
             JSONObject state=states.optJSONObject(i);
-            String label="Pantalla "+(i+1)+": ";
-            if(state==null)throw new IOException(label+"no válida.");
+            String label=Txt.t("Pantalla ","Screen ")+(i+1)+": ";
+            if(state==null)throw new IOException(label+Txt.t("no válida.","not valid."));
             String image=state.optString("image",""), xml=state.optString("xml","");
-            if(!IMAGE.matcher(image).matches()||!seen.add(image))throw new IOException(label+"imagen no admitida.");
+            if(!IMAGE.matcher(image).matches()||!seen.add(image))throw new IOException(label+Txt.t("imagen no admitida.","image not supported."));
             ZipEntry entry=zip.getEntry(image);
-            if(entry==null||entry.isDirectory())throw new IOException(label+"falta la imagen.");
-            if(entry.getSize()>MAX_ENTRY_BYTES)throw new IOException(label+"imagen demasiado grande.");
+            if(entry==null||entry.isDirectory())throw new IOException(label+Txt.t("falta la imagen.","the image is missing."));
+            if(entry.getSize()>MAX_ENTRY_BYTES)throw new IOException(label+Txt.t("imagen demasiado grande.","image too large."));
             try(InputStream in=zip.getInputStream(entry)){checkPng(in.readNBytes(24),label);}
             if(!xml.isEmpty()){
                 ZipEntry tree=zip.getEntry(xml);
-                if(!XML.matcher(xml).matches()||tree==null||tree.isDirectory())throw new IOException(label+"falta el árbol de elementos.");
-                if(tree.getSize()>MAX_ENTRY_BYTES)throw new IOException(label+"árbol demasiado grande.");
+                if(!XML.matcher(xml).matches()||tree==null||tree.isDirectory())throw new IOException(label+Txt.t("falta el árbol de elementos.","the element tree is missing."));
+                if(tree.getSize()>MAX_ENTRY_BYTES)throw new IOException(label+Txt.t("árbol demasiado grande.","element tree too large."));
             }
             Object step=state.opt("route_step");
             int routeStep=step instanceof Integer&&(Integer)step>=0&&(Integer)step<=stepLimit?(Integer)step:-1;
             Item item=new Item(image,xml,routeStep);
+            String title=state.optString("title","").trim();
+            item.title=title.length()>80?title.substring(0,80)+"…":title;
             if(!xml.isEmpty())try(InputStream in=zip.getInputStream(zip.getEntry(xml))){item.risks.addAll(risks(new String(in.readNBytes((int)MAX_SCAN_BYTES),StandardCharsets.UTF_8)));}
             s.items.add(item);
         }
@@ -147,7 +149,7 @@ final class ExportReview {
     static void write(ZipFile zip,ExportPlan s,boolean[] selected,boolean technical,File out)throws IOException{
         if(selected.length!=s.items.size())throw new IllegalArgumentException("selection size");
         int n=count(selected);
-        if(n==0)throw new IOException("Selecciona al menos una captura.");
+        if(n==0)throw new IOException(Txt.t("Selecciona al menos una captura.","Select at least one capture."));
         boolean withRoute=routeIncluded(s,selected,technical);
         long[] total={0};
         try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)))){
@@ -179,34 +181,34 @@ final class ExportReview {
             }
             if(technical)entry(z,"REPORT.md",report(s,n,withRoute).getBytes(StandardCharsets.UTF_8),total);
             entry(z,"agent.json",agent.toString(2).getBytes(StandardCharsets.UTF_8),total);
-        }catch(JSONException e){throw new IOException("No se pudo preparar agent.json.");}
+        }catch(JSONException e){throw new IOException(Txt.t("No se pudo preparar agent.json.","agent.json could not be prepared."));}
         verify(out,n,technical,withRoute);
     }
 
     static String report(ExportPlan s,int n,boolean withRoute){
-        return "# Exportación revisada\n\n"
+        return Txt.t("# Exportación revisada\n\n","# Reviewed export\n\n")
             +"- App: "+s.pkg+(s.appVersion.isEmpty()?"":" "+s.appVersion)+"\n"
-            +(s.failed?"- Resultado: la exploración terminó con error; evidencia parcial\n":"")
-            +"- Capturas incluidas: "+n+" (screen-0001.png…)\n"
-            +"- Árboles de elementos: solo de las capturas incluidas\n"
-            +"- Recorrido: "+(!withRoute?"no incluido":s.routeTruncated?"truncado (route.json: "+prefix(s)+"); no se puede repetir completo":"incluido (route.json)")+"\n\n"
-            +"La cobertura es parcial. Las imágenes y los árboles pueden mostrar datos de la app; no se han ocultado ni difuminado.\n";
+            +(s.failed?Txt.t("- Resultado: la exploración terminó con error; evidencia parcial\n","- Result: the run ended with an error; partial evidence\n"):"")
+            +Txt.t("- Capturas incluidas: ","- Captures included: ")+n+" (screen-0001.png…)\n"
+            +Txt.t("- Árboles de elementos: solo de las capturas incluidas\n","- Element trees: only for the captures included\n")
+            +Txt.t("- Recorrido: ","- Run: ")+(!withRoute?Txt.t("no incluido","not included"):s.routeTruncated?Txt.t("truncado (route.json: ","cut short (route.json: ")+prefix(s)+Txt.t("); no se puede repetir completo","); it cannot be repeated whole"):Txt.t("incluido (route.json)","included (route.json)"))+"\n\n"
+            +Txt.t("La cobertura es parcial. Las imágenes y los árboles pueden mostrar datos de la app; no se han ocultado ni difuminado.\n","Coverage is partial. Images and trees can show data from the app; nothing was hidden or blurred.\n");
     }
 
     static String prefix(ExportPlan s){
         int kept=s.route==null?0:s.route.optJSONArray("steps").length();
-        return "primeros "+kept+(s.routeTotal<0?"":" de "+s.routeTotal)+" pasos";
+        return Txt.t("primeros ","first ")+kept+(s.routeTotal<0?"":Txt.t(" de "," of ")+s.routeTotal)+Txt.t(" pasos"," steps");
     }
 
     private static void entry(ZipOutputStream z,String name,byte[] bytes,long[] total)throws IOException{
         total[0]+=bytes.length;
-        if(total[0]>MAX_TOTAL_BYTES)throw new IOException("La exportación supera 60 MB. Selecciona menos capturas.");
+        if(total[0]>MAX_TOTAL_BYTES)throw new IOException(Txt.t("La exportación supera 60 MB. Selecciona menos capturas.","The export is over 60 MB. Select fewer captures."));
         z.putNextEntry(new ZipEntry(name));z.write(bytes);z.closeEntry();
     }
 
     private static void copy(ZipFile zip,String from,String to,ZipOutputStream z,long[] total,boolean png)throws IOException{
         ZipEntry e=zip.getEntry(from);
-        if(e==null||e.isDirectory())throw new IOException("Falta "+to+" en la captura original.");
+        if(e==null||e.isDirectory())throw new IOException(Txt.t("Falta ","Missing ")+to+Txt.t(" en la captura original."," in the original capture."));
         z.putNextEntry(new ZipEntry(to));
         CRC32 crc=new CRC32();long size=0;byte[] head=new byte[24];int headLen=0;
         try(InputStream in=zip.getInputStream(e)){
@@ -214,22 +216,22 @@ final class ExportReview {
             while((r=in.read(b))!=-1){
                 if(headLen<head.length){int c=Math.min(r,head.length-headLen);System.arraycopy(b,0,head,headLen,c);headLen+=c;if(png&&headLen==head.length)checkPng(head,to+": ");}
                 size+=r;total[0]+=r;
-                if(size>MAX_ENTRY_BYTES)throw new IOException(to+": archivo demasiado grande.");
-                if(total[0]>MAX_TOTAL_BYTES)throw new IOException("La exportación supera 60 MB. Selecciona menos capturas.");
+                if(size>MAX_ENTRY_BYTES)throw new IOException(to+Txt.t(": archivo demasiado grande.",": file too large."));
+                if(total[0]>MAX_TOTAL_BYTES)throw new IOException(Txt.t("La exportación supera 60 MB. Selecciona menos capturas.","The export is over 60 MB. Select fewer captures."));
                 crc.update(b,0,r);z.write(b,0,r);
             }
         }
         if(png&&headLen<head.length)checkPng(Arrays.copyOf(head,headLen),to+": ");
-        if(e.getCrc()!=-1&&crc.getValue()!=e.getCrc())throw new IOException(to+": la captura original está dañada.");
+        if(e.getCrc()!=-1&&crc.getValue()!=e.getCrc())throw new IOException(to+Txt.t(": la captura original está dañada.",": the original capture is damaged."));
         z.closeEntry();
     }
 
     private static void checkPng(byte[] head,String label)throws IOException{
-        if(head.length<24)throw new IOException(label+"la imagen no es un PNG válido.");
-        for(int i=0;i<PNG.length;i++)if(head[i]!=PNG[i])throw new IOException(label+"la imagen no es un PNG válido.");
+        if(head.length<24)throw new IOException(label+Txt.t("la imagen no es un PNG válido.","the image is not a valid PNG."));
+        for(int i=0;i<PNG.length;i++)if(head[i]!=PNG[i])throw new IOException(label+Txt.t("la imagen no es un PNG válido.","the image is not a valid PNG."));
         long w=((head[16]&0xffL)<<24)|((head[17]&0xff)<<16)|((head[18]&0xff)<<8)|(head[19]&0xff);
         long h=((head[20]&0xffL)<<24)|((head[21]&0xff)<<16)|((head[22]&0xff)<<8)|(head[23]&0xff);
-        if(w<=0||h<=0||w*h>MAX_PIXELS)throw new IOException(label+"dimensiones de imagen no admitidas.");
+        if(w<=0||h<=0||w*h>MAX_PIXELS)throw new IOException(label+Txt.t("dimensiones de imagen no admitidas.","image size not supported."));
     }
 
     /** Re-reads the written file so the caller only ever receives a ZIP whose contents match the selection. */
@@ -237,31 +239,31 @@ final class ExportReview {
         try(ZipFile zip=new ZipFile(out)){
             Set<String> names=new HashSet<>();
             Enumeration<? extends ZipEntry> all=zip.entries();
-            while(all.hasMoreElements())if(!names.add(all.nextElement().getName()))throw new IOException("Exportación inválida: entrada duplicada.");
+            while(all.hasMoreElements())if(!names.add(all.nextElement().getName()))throw new IOException(Txt.t("Exportación inválida: entrada duplicada.","Invalid export: duplicate entry."));
             JSONObject agent=new JSONObject(new String(read(zip,"agent.json",MAX_JSON_BYTES),StandardCharsets.UTF_8));
             JSONArray states=agent.getJSONArray("states");
-            if(states.length()!=n||!agent.getBoolean("export_reviewed"))throw new IOException("Exportación inválida.");
+            if(states.length()!=n||!agent.getBoolean("export_reviewed"))throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
             Set<String> expected=new HashSet<>(Collections.singleton("agent.json"));
             if(technical)expected.add("REPORT.md");
             if(withRoute)expected.add("route.json");
             for(int i=0;i<n;i++){
                 JSONObject s=states.getJSONObject(i);
                 String stem=String.format(Locale.ROOT,"screen-%04d",i+1);
-                if(!s.getString("image").equals(stem+".png"))throw new IOException("Exportación inválida.");
+                if(!s.getString("image").equals(stem+".png"))throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
                 expected.add(stem+".png");
-                if(s.has("xml")){if(!technical||!s.getString("xml").equals(stem+".xml"))throw new IOException("Exportación inválida.");expected.add(stem+".xml");}
+                if(s.has("xml")){if(!technical||!s.getString("xml").equals(stem+".xml"))throw new IOException(Txt.t("Exportación inválida.","Invalid export."));expected.add(stem+".xml");}
             }
-            if(!names.equals(expected))throw new IOException("Exportación inválida: contenido inesperado.");
-        }catch(JSONException e){throw new IOException("Exportación inválida.");}
+            if(!names.equals(expected))throw new IOException(Txt.t("Exportación inválida: contenido inesperado.","Invalid export: unexpected content."));
+        }catch(JSONException e){throw new IOException(Txt.t("Exportación inválida.","Invalid export."));}
     }
 
     static byte[] read(ZipFile zip,String name,long limit)throws IOException{
         ZipEntry e=zip.getEntry(name);
-        if(e==null||e.isDirectory())throw new IOException("Falta "+name+" en la captura.");
-        if(e.getSize()>limit)throw new IOException(name+" es demasiado grande.");
+        if(e==null||e.isDirectory())throw new IOException(Txt.t("Falta ","Missing ")+name+Txt.t(" en la captura."," in the capture."));
+        if(e.getSize()>limit)throw new IOException(name+Txt.t(" es demasiado grande."," is too large."));
         try(InputStream in=zip.getInputStream(e)){
             byte[] b=in.readNBytes((int)limit+1);
-            if(b.length>limit)throw new IOException(name+" es demasiado grande.");
+            if(b.length>limit)throw new IOException(name+Txt.t(" es demasiado grande."," is too large."));
             return b;
         }
     }
@@ -283,22 +285,22 @@ final class ExportReview {
             String text="",desc="",cls="";
             Matcher a=ATTR.matcher(node.group());
             while(a.find()){String v=unescape(a.group(2));switch(a.group(1)){case "text":text=v;break;case "content-desc":desc=v;break;default:cls=v;}}
-            if(cls.contains("EditText")&&!text.trim().isEmpty())found.add("texto escrito");
+            if(cls.contains("EditText")&&!text.trim().isEmpty())found.add(Txt.t("texto escrito","typed text"));
             for(String v:new String[]{text,desc})if(!v.isEmpty())scan(v,found);
         }
         return new ArrayList<>(found);
     }
 
     private static void scan(String v,Set<String> found){
-        if(EMAIL.matcher(v).find())found.add("correo");
-        if(IBAN.matcher(v).find())found.add("cuenta bancaria");
+        if(EMAIL.matcher(v).find())found.add(Txt.t("correo","email"));
+        if(IBAN.matcher(v).find())found.add(Txt.t("cuenta bancaria","bank account"));
         Matcher id=ID.matcher(v);
-        while(id.find())if(validId(id.group()))found.add("documento de identidad");
+        while(id.find())if(validId(id.group()))found.add(Txt.t("documento de identidad","ID number"));
         Matcher d=DIGITS.matcher(v);
         while(d.find()){
             String digits=d.group().replaceAll("[^0-9]","");
-            if(digits.length()>=13&&luhn(digits))found.add("tarjeta");
-            else if(digits.length()>=9&&digits.length()<=15)found.add("teléfono");
+            if(digits.length()>=13&&luhn(digits))found.add(Txt.t("tarjeta","card"));
+            else if(digits.length()>=9&&digits.length()<=15)found.add(Txt.t("teléfono","phone"));
         }
     }
 
@@ -325,7 +327,7 @@ final class ExportReview {
 
     // ---------- interface ----------
 
-    private static final int BG=0xff171a20, SURFACE=0xff1f242c, RAISED=0xff2a303a, MUTED=0xffa3a9b4, ACCENT=0xffd9b98a, WARN=0xffffb4a8;
+    private static final int BG=GalleryView.BG, SURFACE=GalleryView.SURFACE, MUTED=GalleryView.MUTED, ACCENT=GalleryView.ACCENT, WARN=GalleryView.ERROR;
 
     /** Call on the UI thread. {@code cb} runs on the UI thread with a new, verified ZIP in the cache dir that the caller owns. */
     static void show(Activity a,File source,Callback cb){new Screen(a,source,cb).open();}
@@ -341,46 +343,48 @@ final class ExportReview {
         TextView subtitle, partial, risk, note, error; CheckBox all; Switch tech; Button export; ListView list; ProgressBar progress; BaseAdapter adapter;
 
         Screen(Activity a,File source,Callback cb){this.a=a;this.source=source;this.cb=cb;}
-        int dp(int n){return Math.round(a.getResources().getDisplayMetrics().density*n);}
-        GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
-        TextView text(ViewGroup p,String value,int size,int color){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(4),0,dp(4));p.addView(t);return t;}
+        int dp(int n){return GalleryView.dp(a,n);}
+        GradientDrawable shape(int color,int radius){return GalleryView.shape(a,color,radius);}
+        String str(int id,Object... args){return args.length==0?a.getString(id):a.getString(id,args);}
+        String captures(int n){return a.getResources().getQuantityString(R.plurals.captures,n,n);}
+        TextView text(ViewGroup p,String value,int size,int color){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(0,1.12f);t.setPadding(0,dp(4),0,dp(4));p.addView(t);return t;}
         LinearLayout top(LinearLayout frame,String label,int color,int size,Dialog owner){
             LinearLayout top=new LinearLayout(a);top.setGravity(Gravity.CENTER_VERTICAL);frame.addView(top);
-            TextView brand=new TextView(a);brand.setText(label);brand.setTextSize(size);brand.setTextColor(color);brand.setGravity(Gravity.CENTER_VERTICAL);top.addView(brand,new LinearLayout.LayoutParams(0,dp(48),1));
+            TextView brand=new TextView(a);brand.setText(label);brand.setTextSize(size);brand.setTextColor(color);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setMaxLines(1);brand.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(brand,new LinearLayout.LayoutParams(0,dp(48),1));
             if(color==ACCENT)brand.setLetterSpacing(.12f);
-            TextView close=new TextView(a);close.setText("✕");close.setTextSize(20);close.setTextColor(MUTED);close.setGravity(Gravity.CENTER);close.setContentDescription("Cerrar");top.addView(close,new LinearLayout.LayoutParams(dp(48),dp(48)));close.setOnClickListener(v->owner.dismiss());
+            ImageButton close=new ImageButton(a);close.setImageResource(R.drawable.ic_close);close.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33d9b98a),null,shape(Color.WHITE,24)));close.setContentDescription(str(R.string.close));LinearLayout.LayoutParams corner=new LinearLayout.LayoutParams(dp(48),dp(48));corner.setMarginEnd(-dp(12));top.addView(close,corner);close.setOnClickListener(v->{GalleryView.press(v);owner.dismiss();});
             return top;
         }
-        void insets(View frame,int side){frame.setOnApplyWindowInsetsListener((v,in)->{Insets b=in.getInsets(WindowInsets.Type.systemBars());v.setPadding(dp(side)+b.left,dp(8)+b.top,dp(side)+b.right,dp(16)+b.bottom);return in;});}
+        void insets(View frame,int side){frame.setOnApplyWindowInsetsListener((v,in)->{Insets b=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(side)+b.left,dp(8)+b.top,dp(side)+b.right,dp(16)+b.bottom);return in;});}
 
         void open(){
             dialog=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
             LinearLayout frame=new LinearLayout(a);frame.setOrientation(LinearLayout.VERTICAL);frame.setBackgroundColor(BG);frame.setPadding(dp(24),dp(8),dp(24),dp(16));insets(frame,24);
-            top(frame,"◈  EXPORTAR",ACCENT,13,dialog);
-            text(frame,"Elige qué compartir",28,Color.WHITE).setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-            subtitle=text(frame,"Revisando el archivo…",15,MUTED);
-            partial=text(frame,"La exploración terminó con un error: se exportan como evidencia parcial.",13,WARN);partial.setVisibility(View.GONE);
-            risk=text(frame,"",13,WARN);risk.setVisibility(View.GONE);risk.setMinHeight(dp(48));risk.setGravity(Gravity.CENTER_VERTICAL);
+            top(frame,str(R.string.export_brand),ACCENT,13,dialog);
+            TextView heading=text(frame,str(R.string.export_title),28,Color.WHITE);heading.setTypeface(GalleryView.medium());heading.setAccessibilityHeading(true);
+            subtitle=text(frame,str(R.string.checking),15,MUTED);
+            partial=text(frame,str(R.string.export_partial),13,WARN);partial.setVisibility(View.GONE);
+            risk=text(frame,"",13,WARN);risk.setVisibility(View.GONE);risk.setMinHeight(dp(48));risk.setGravity(Gravity.CENTER_VERTICAL);risk.setPadding(dp(16),dp(8),dp(16),dp(8));risk.setBackground(GalleryView.touchable(a,SURFACE,16));
             progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));frame.addView(progress,new LinearLayout.LayoutParams(-1,dp(4)));
 
-            all=new CheckBox(a);all.setText("Seleccionar todas");all.setTextColor(Color.WHITE);all.setTextSize(15);all.setButtonTintList(ColorStateList.valueOf(ACCENT));all.setMinHeight(dp(48));all.setEnabled(false);
+            all=new CheckBox(a);all.setText(str(R.string.select_all));all.setTextColor(Color.WHITE);all.setTextSize(15);all.setButtonTintList(ColorStateList.valueOf(ACCENT));all.setMinHeight(dp(48));all.setEnabled(false);
             frame.addView(all,new LinearLayout.LayoutParams(-1,-2));
-            all.setOnClickListener(v->{if(data==null||busy)return;Arrays.fill(selected,all.isChecked());refresh();});
+            all.setOnClickListener(v->{if(data==null||busy)return;GalleryView.tick(v);Arrays.fill(selected,all.isChecked());refresh();});
 
-            list=new ListView(a);list.setDivider(new ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(8));list.setSelector(new ColorDrawable(Color.TRANSPARENT));
+            list=new ListView(a);list.setDivider(new ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(8));list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setVerticalScrollBarEnabled(false);
             frame.addView(list,new LinearLayout.LayoutParams(-1,0,1));
 
-            tech=new Switch(a);tech.setText("Incluir árboles y recorrido (pueden contener texto privado)");tech.setTextColor(Color.WHITE);tech.setTextSize(15);tech.setMinHeight(dp(56));
-            tech.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));tech.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0x66d9b98a,RAISED}));
+            tech=new Switch(a);tech.setText(str(R.string.include_trees));tech.setTextColor(Color.WHITE);tech.setTextSize(15);tech.setMinHeight(dp(56));
+            tech.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));tech.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0x66d9b98a,0xff59616f}));
             tech.setEnabled(false);frame.addView(tech,new LinearLayout.LayoutParams(-1,-2));
-            tech.setOnCheckedChangeListener((v,on)->{technical=on;refresh();});
+            tech.setOnCheckedChangeListener((v,on)->{GalleryView.tick(v);technical=on;refresh();});
             note=text(frame,"",13,MUTED);note.setVisibility(View.GONE);
             error=text(frame,"",14,WARN);error.setVisibility(View.GONE);
 
-            export=new Button(a);export.setAllCaps(false);export.setTextSize(15);export.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));export.setTextColor(BG);export.setText("Exportar");
+            export=new Button(a);export.setAllCaps(false);export.setTextSize(15);export.setTypeface(GalleryView.medium());export.setStateListAnimator(null);export.setTextColor(BG);export.setText(R.string.export);
             export.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888),shape(ACCENT,18),null));export.setMinHeight(dp(56));export.setEnabled(false);export.setAlpha(.55f);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);frame.addView(export,lp);
-            export.setOnClickListener(v->confirm());
+            export.setOnClickListener(v->{GalleryView.press(v);confirm();});
 
             dialog.setContentView(frame);
             Window w=dialog.getWindow();
@@ -393,15 +397,15 @@ final class ExportReview {
         /** Runs on the worker; {@code zip} is only touched from the worker after this point. */
         void load(){
             try{
-                if(source==null||!source.isFile())throw new IOException("No hay capturas guardadas.");
-                if(source.length()>MAX_SOURCE_BYTES)throw new IOException("El ZIP es demasiado grande.");
+                if(source==null||!source.isFile())throw new IOException(str(R.string.no_captures_saved));
+                if(source.length()>MAX_SOURCE_BYTES)throw new IOException(Txt.t("El ZIP es demasiado grande.","The ZIP is too large."));
                 ZipFile z=new ZipFile(source);
                 ExportPlan s;
                 try{s=inspect(z);}catch(IOException|RuntimeException e){z.close();throw e;}
                 zip=z;
                 ui.post(()->{if(!closed)loaded(s);});
-            }catch(ZipException e){fail("El ZIP está dañado o no se puede leer.",true);}
-            catch(Exception e){fail(e.getMessage()==null?"No se pudo leer la captura.":e.getMessage(),true);}
+            }catch(ZipException e){fail(str(R.string.capture_unreadable),true);}
+            catch(Exception e){fail(e.getMessage()==null?str(R.string.capture_unreadable):e.getMessage(),true);}
         }
 
         void loaded(ExportPlan s){
@@ -410,8 +414,8 @@ final class ExportReview {
             if(s.failed)partial.setVisibility(View.VISIBLE);
             int flagged=s.flagged();
             if(flagged>0){
-                risk.setText((flagged==1?"1 captura muestra":flagged+" capturas muestran")+" posibles datos personales · Quitar marcadas");risk.setVisibility(View.VISIBLE);
-                risk.setOnClickListener(v->{if(busy)return;for(int i=0;i<selected.length;i++)if(!data.items.get(i).risks.isEmpty())selected[i]=false;refresh();});
+                risk.setText(a.getResources().getQuantityString(R.plurals.flagged,flagged,flagged));risk.setVisibility(View.VISIBLE);
+                risk.setOnClickListener(v->{if(busy)return;GalleryView.press(v);for(int i=0;i<selected.length;i++)if(!data.items.get(i).risks.isEmpty())selected[i]=false;refresh();});
             }
             adapter=new BaseAdapter(){
                 public int getCount(){return data.items.size();}
@@ -426,30 +430,33 @@ final class ExportReview {
         View row(int i,View recycled){
             LinearLayout row=(LinearLayout)recycled;
             if(row==null){
-                row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(12),dp(12),dp(12));row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888),shape(SURFACE,20),null));
+                row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(12),dp(12),dp(12));row.setBackground(GalleryView.touchable(a,SURFACE,20));
                 ImageView thumb=new ImageView(a);thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);thumb.setBackground(shape(BG,12));thumb.setClipToOutline(true);row.addView(thumb,new LinearLayout.LayoutParams(dp(64),dp(120)));
                 LinearLayout texts=new LinearLayout(a);texts.setOrientation(LinearLayout.VERTICAL);texts.setPadding(dp(16),0,dp(8),0);row.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
-                TextView title=text(texts,"",17,Color.WHITE);TextView hint=text(texts,"",13,WARN);
-                TextView open=text(texts,"Ver imagen",13,ACCENT);open.setMinHeight(dp(48));open.setGravity(Gravity.CENTER_VERTICAL);
+                TextView title=text(texts,"",17,Color.WHITE);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);TextView hint=text(texts,"",13,WARN);
+                TextView open=text(texts,str(R.string.see_image),13,ACCENT);open.setMinHeight(dp(48));open.setGravity(Gravity.CENTER_VERTICAL);
                 CheckBox box=new CheckBox(a);box.setButtonTintList(ColorStateList.valueOf(ACCENT));box.setClickable(false);box.setFocusable(false);box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(box,new LinearLayout.LayoutParams(dp(48),dp(48)));
                 row.setTag(new View[]{thumb,title,hint,open,box});
             }
             View[] v=(View[])row.getTag();
             ImageView thumb=(ImageView)v[0];CheckBox box=(CheckBox)v[4];
             Item item=data.items.get(i);
-            String name="Captura "+(i+1);
+            String name=name(i);
             ((TextView)v[1]).setText(name);
-            TextView hint=(TextView)v[2];hint.setText(item.risks.isEmpty()?"":"Revisa: "+String.join(", ",item.risks));hint.setVisibility(item.risks.isEmpty()?View.GONE:View.VISIBLE);
+            TextView hint=(TextView)v[2];hint.setText(item.risks.isEmpty()?"":str(R.string.check_risks,String.join(", ",item.risks)));hint.setVisibility(item.risks.isEmpty()?View.GONE:View.VISIBLE);
             box.setChecked(selected[i]);
-            row.setContentDescription(name+(selected[i]?", incluida":", excluida"));
-            thumb.setContentDescription("Abrir "+name);
+            row.setContentDescription(str(selected[i]?R.string.capture_included:R.string.capture_excluded,name));
+            thumb.setContentDescription(str(R.string.see_image)+": "+name);
             Bitmap cached=thumbs.get(i);
             thumb.setImageBitmap(cached);
             if(cached==null)thumb(i);
             thumb.setOnClickListener(x->viewer(i));v[3].setOnClickListener(x->viewer(i));
-            row.setOnClickListener(x->{if(busy)return;selected[i]=!selected[i];refresh();});
+            row.setOnClickListener(x->{if(busy)return;GalleryView.tick(x);selected[i]=!selected[i];refresh();});
             return row;
         }
+
+        /** Same name as in the gallery. It is only shown here: titles never go into the export. */
+        String name(int i){String t=data.items.get(i).title;return t.isEmpty()?str(R.string.capture_number,i+1):(i+1)+". "+t;}
 
         void thumb(int i){
             if(closed||!loading.add(i))return;
@@ -478,11 +485,11 @@ final class ExportReview {
         void viewer(int i){
             Dialog view=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
             LinearLayout frame=new LinearLayout(a);frame.setOrientation(LinearLayout.VERTICAL);frame.setBackgroundColor(Color.BLACK);frame.setPadding(dp(16),dp(8),dp(16),dp(16));insets(frame,16);
-            top(frame,"Captura "+(i+1),Color.WHITE,17,view);
-            ImageView image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setContentDescription("Captura "+(i+1));frame.addView(image,new LinearLayout.LayoutParams(-1,0,1));
-            TextView status=text(frame,"Abriendo…",13,MUTED);status.setGravity(Gravity.CENTER);
-            CheckBox keep=new CheckBox(a);keep.setText("Incluir esta captura");keep.setTextColor(Color.WHITE);keep.setTextSize(15);keep.setButtonTintList(ColorStateList.valueOf(ACCENT));keep.setMinHeight(dp(56));keep.setChecked(selected[i]);keep.setEnabled(!busy);frame.addView(keep);
-            keep.setOnCheckedChangeListener((v,on)->{if(busy)return;selected[i]=on;refresh();});
+            top(frame,name(i),Color.WHITE,17,view);
+            GalleryView.ZoomImageView image=new GalleryView.ZoomImageView(a);image.setContentDescription(name(i));frame.addView(image,new LinearLayout.LayoutParams(-1,0,1));
+            TextView status=text(frame,str(R.string.checking),13,MUTED);status.setGravity(Gravity.CENTER);
+            CheckBox keep=new CheckBox(a);keep.setText(str(R.string.include_capture));keep.setTextColor(Color.WHITE);keep.setTextSize(15);keep.setButtonTintList(ColorStateList.valueOf(ACCENT));keep.setMinHeight(dp(56));keep.setChecked(selected[i]);keep.setEnabled(!busy);frame.addView(keep);
+            keep.setOnCheckedChangeListener((v,on)->{if(busy)return;GalleryView.tick(v);selected[i]=on;refresh();});
             view.setContentView(frame);
             Window w=view.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new ColorDrawable(Color.BLACK));}
             view.show();
@@ -490,7 +497,7 @@ final class ExportReview {
             int maxW=a.getResources().getDisplayMetrics().widthPixels, maxH=a.getResources().getDisplayMetrics().heightPixels;
             if(!submit(()->{
                 Bitmap b=closed?null:decode(entry,maxW,maxH);
-                ui.post(()->{if(!view.isShowing())return;if(b==null)status.setText("No se pudo abrir la imagen.");else{image.setImageBitmap(b);status.setVisibility(View.GONE);}});
+                ui.post(()->{if(!view.isShowing())return;if(b==null)status.setText(R.string.image_failed);else{image.setImageBitmap(b);status.setVisibility(View.GONE);}});
             }))view.dismiss();
         }
 
@@ -498,32 +505,29 @@ final class ExportReview {
             if(data==null)return;
             int n=count(selected), total=selected.length;
             all.setChecked(n==total);
-            subtitle.setText(n+" de "+total+(total==1?" captura seleccionada":" capturas seleccionadas"));
+            subtitle.setText(str(R.string.selected_count,n,captures(total)));
             if(!technical)note.setVisibility(View.GONE);
             else{
                 note.setVisibility(View.VISIBLE);
-                note.setText(n<total?"Con capturas excluidas solo se añaden los árboles de las elegidas; el recorrido no."
-                    :data.failed?"La exploración falló; se añaden solo los árboles, sin recorrido."
-                    :data.route==null?"El recorrido original no se pudo verificar; se añaden solo los árboles."
-                    :data.routeTruncated?"Se añaden los árboles y solo el tramo inicial del recorrido ("+prefix(data)+"): sirve para comparar ese tramo, no para repetirlo completo."
-                    :"Se añaden los árboles de cada captura y el recorrido para comparar versiones.");
+                note.setText(n<total?str(R.string.trees_some)
+                    :data.failed?str(R.string.trees_failed)
+                    :data.route==null?str(R.string.trees_no_route)
+                    :data.routeTruncated?str(R.string.trees_prefix,prefix(data))
+                    :str(R.string.trees_all));
             }
             boolean ready=n>0&&!busy;
             export.setEnabled(ready);export.setAlpha(ready?1f:.55f);
-            export.setText(busy?"Preparando ZIP…":n==0?"Selecciona al menos una captura":n==1?"Exportar 1 captura":"Exportar "+n+" capturas");
+            export.setText(busy?str(R.string.preparing_zip):n==0?str(R.string.select_one):str(R.string.export_count,captures(n)));
             if(adapter!=null)adapter.notifyDataSetChanged();
         }
 
         void confirm(){
             int n=count(selected);
-            String message="Las imágenes pueden mostrar datos personales, tuyos o de otras personas. No se ocultan ni se difuminan: compártelas solo si las has revisado.";
-            if(data.failed)message+="\n\nLa exploración terminó con un error: el ZIP es evidencia parcial.";
-            if(technical)message+="\n\nLos árboles"+(routeIncluded(data,selected,true)?" y el recorrido incluyen":" incluyen")+" los textos que aparecen en pantalla.";
-            AlertDialog d=new AlertDialog.Builder(a,android.R.style.Theme_Material_Dialog_Alert).setTitle(n==1?"¿Exportar 1 captura?":"¿Exportar "+n+" capturas?").setMessage(message)
-                .setPositiveButton("Exportar",(x,y)->build()).setNegativeButton("Revisar",null).create();
-            d.show();
-            Window w=d.getWindow();if(w!=null)w.setBackgroundDrawable(shape(SURFACE,28));
-            for(int b:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE}){Button button=d.getButton(b);button.setAllCaps(false);button.setTextColor(ACCENT);}
+            String message=str(R.string.export_warning);
+            if(data.failed)message+="\n\n"+str(R.string.export_partial);
+            if(technical)message+="\n\n"+str(R.string.export_warning_trees);
+            new AlertDialog.Builder(a).setTitle(str(R.string.export_count_question,captures(n))).setMessage(message)
+                .setPositiveButton(R.string.export,(x,y)->build()).setNegativeButton(R.string.review_again,null).show();
         }
 
         void build(){
@@ -542,7 +546,7 @@ final class ExportReview {
                     });
                 }catch(Exception e){
                     if(out!=null)out.delete();
-                    fail(e instanceof IOException&&e.getMessage()!=null?e.getMessage():"No se pudo preparar la exportación.",false);
+                    fail(e instanceof IOException&&e.getMessage()!=null?e.getMessage():str(R.string.export_prepare_failed),false);
                 }
             }))busy=false;
         }
@@ -552,7 +556,7 @@ final class ExportReview {
                 if(closed)return;
                 busy=false;progress.setVisibility(View.GONE);
                 error.setText(message);error.setVisibility(View.VISIBLE);
-                if(fatal){subtitle.setText("No se puede exportar esta captura");export.setText("Cerrar");export.setEnabled(true);export.setAlpha(1f);export.setOnClickListener(v->dialog.dismiss());return;}
+                if(fatal){subtitle.setText(R.string.cannot_export);export.setText(R.string.close);export.setEnabled(true);export.setAlpha(1f);export.setOnClickListener(v->dialog.dismiss());return;}
                 tech.setEnabled(true);all.setEnabled(true);refresh();
             });
         }

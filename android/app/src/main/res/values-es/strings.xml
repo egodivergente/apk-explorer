@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- App -->
+    <string name="privacy_url">https://egodivergente.com/apk-explorer/privacidad/</string>
+    <string name="cancel">Cancelar</string>
+    <string name="close">Cerrar</string>
+    <string name="delete">Borrar</string>
+    <string name="allow">Continuar</string>
+    <string name="unknown_error">Algo ha fallado. Vuelve a intentarlo.</string>
+    <string name="no_browser">No hay ningún navegador para abrir la página.</string>
+
+    <!-- Navigation -->
+    <string name="more_options">Más opciones</string>
+    <string name="tab_explore">Explorar</string>
+    <string name="tab_results">Resultados</string>
+    <string name="tab_compare">Comparar</string>
+    <string name="title_explore">Explora una app</string>
+    <string name="title_results">Tus capturas</string>
+    <string name="title_compare">Antes y después</string>
+
+    <!-- Explore -->
+    <string name="app_section">APP</string>
+    <string name="choose_app">Elegir una app</string>
+    <string name="choose_app_state">Elegir una app, ahora: %1$s</string>
+    <string name="none_chosen">ninguna</string>
+    <string name="search_app">Buscar una app</string>
+    <string name="capture_limit">Límite de capturas</string>
+    <string name="observe_only">Capturar mientras navego</string>
+    <string name="observe_hint">Tú te mueves por la app y eliges cada captura desde la notificación. APK Explorer no pulsa nada.</string>
+    <string name="auto_run">Recorrido automático</string>
+    <string name="resume_run">Seguir con %1$s</string>
+    <string name="active_observe">Muévete por %1$s y pulsa Capturar en la notificación.</string>
+    <string name="active_auto">El recorrido va en una pantalla virtual. Puedes seguir usando el móvil.</string>
+    <string name="stop_and_save">Detener y guardar</string>
+    <string name="stopping">Deteniendo y guardando…</string>
+    <string name="preparing">Preparando…</string>
+    <string name="resuming">Retomando el recorrido…</string>
+    <string name="wait_saving">Espera a que termine de guardarse la sesión actual.</string>
+    <string name="auto_title">¿Empezar el recorrido automático?</string>
+    <string name="auto_body">Abre la app desde el principio en una pantalla virtual y pulsa sola menús, pestañas y detalles. Evita comprar, enviar, borrar y cambiar ajustes, pero ninguna regla es perfecta: si dentro hay algo importante, usa una cuenta de prueba. Guarda antes lo que tengas a medias en ella.</string>
+    <string name="auto_start">Empezar</string>
+    <string name="observe_ready_title">Todo listo para capturar</string>
+    <string name="observe_ready_body">Abre %1$s, úsala como siempre y pulsa Capturar en la notificación cuando una pantalla te interese.</string>
+    <string name="open_app">Abrir %1$s</string>
+    <string name="notification_title">Capturar desde la notificación</string>
+    <string name="notification_body">Los botones para capturar y terminar están en una notificación, así los tienes a mano dentro de cualquier app.</string>
+    <string name="notification_needed">Sin notificaciones no hay botón Capturar. Puedes permitirlas en los ajustes.</string>
+    <string name="open_settings">Abrir ajustes</string>
+
+    <!-- Notification -->
+    <string name="capture_controls">Controles de captura</string>
+    <string name="capture">Capturar</string>
+    <string name="finish">Terminar</string>
+
+    <!-- Shizuku -->
+    <string name="link_install_title">Hace falta Shizuku</string>
+    <string name="link_install_body">Android no deja que una app mire a otra. Shizuku, gratis y de código abierto, da ese acceso sin root.</string>
+    <string name="link_install_action">Conseguir Shizuku</string>
+    <string name="link_open_title">Pon en marcha Shizuku</string>
+    <string name="link_open_body">Ábrela y pulsa Iniciar en Depuración inalámbrica. Hay que repetirlo cada vez que se reinicia el móvil.</string>
+    <string name="link_open_action">Abrir Shizuku</string>
+    <string name="link_grant_title">Permite el acceso</string>
+    <string name="link_grant_body">Shizuku te preguntará si APK Explorer puede usarla. Solo se usa mientras haya una sesión en marcha.</string>
+    <string name="link_grant_action">Permitir</string>
+    <string name="link_connect_title">Casi está</string>
+    <string name="link_connect_body">Shizuku está en marcha. Conecta para empezar a explorar.</string>
+    <string name="link_connect_action">Conectar</string>
+    <string name="link_connecting">Conectando…</string>
+    <string name="link_failed">Shizuku no ha respondido. Ábrela, comprueba que está en marcha y vuelve a intentarlo.</string>
+    <string name="link_lost">Se ha perdido la conexión con Shizuku.</string>
+    <string name="shizuku_denied">APK Explorer necesita ese acceso para funcionar.</string>
+    <string name="shizuku_blocked">Shizuku está instalada, pero no se puede abrir desde aquí. Ábrela desde tu lista de apps.</string>
+
+    <!-- Results -->
+    <string name="empty_title">Todavía no hay capturas</string>
+    <string name="empty_active">La sesión sigue en marcha.</string>
+    <string name="empty_body">Cuando termines una sesión, sus capturas aparecerán aquí.</string>
+    <string name="go_explore">Explorar una app</string>
+    <string name="session_saved">Sesión guardada</string>
+    <string name="session_unreadable">No se pudo leer esta sesión.</string>
+    <string name="see_captures">Ver capturas</string>
+    <string name="review_export">Revisar y exportar</string>
+    <string name="use_as_reference">Usar como referencia</string>
+    <string name="saved_sessions">Sesiones guardadas</string>
+    <string name="preview_of">Vista previa %1$d</string>
+    <string name="reference">referencia</string>
+    <string name="mode_observe">captura manual</string>
+    <string name="mode_replay">recorrido repetido</string>
+    <string name="mode_explore">recorrido automático</string>
+    <string name="delete_session_of">Borrar la sesión de %1$s</string>
+    <string name="delete_session_title">¿Borrar esta sesión?</string>
+    <string name="delete_session_body">%1$s de %2$s. No se puede deshacer.</string>
+    <string name="delete_reference_body">%1$s de %2$s. Es tu referencia para comparar, así que tendrás que elegir otra. No se puede deshacer.</string>
+    <string name="session_deleted">Sesión borrada.</string>
+    <string name="no_sessions">Todavía no hay sesiones guardadas.</string>
+    <string name="session_running">La sesión sigue en marcha.</string>
+    <string name="nothing_to_retrieve">La sesión terminó sin capturas.</string>
+    <string name="retrieve_needs_engine">Conecta Shizuku para recuperar la última sesión.</string>
+    <string name="legacy_failed">No se pudieron traer las capturas de una versión anterior.</string>
+
+    <!-- Gallery -->
+    <string name="gallery_title">Capturas</string>
+    <string name="checking">Abriendo…</string>
+    <string name="open_capture">Abrir captura %1$d: %2$s</string>
+    <string name="image_failed">No se pudo abrir esta imagen.</string>
+    <string name="previous">Anterior</string>
+    <string name="next">Siguiente</string>
+
+    <!-- Compare -->
+    <string name="compare_empty_title">Elige una referencia</string>
+    <string name="compare_empty_body">En Resultados, marca una sesión como referencia. Cuando actualices la app, repite el recorrido y mira qué ha cambiado.</string>
+    <string name="go_results">Ir a Resultados</string>
+    <string name="before_section">ANTES</string>
+    <string name="after_section">DESPUÉS</string>
+    <string name="before">Antes</string>
+    <string name="after">Después</string>
+    <string name="see_before_after">Ver antes y después</string>
+    <string name="compare_needs_after">Repite el recorrido o elige otra sesión para compararla.</string>
+    <string name="choose_after">Elegir otra sesión</string>
+    <string name="repeat_run">Repetir el recorrido</string>
+    <string name="review_export_reference">Exportar la referencia</string>
+    <string name="change_reference_title">¿Cambiar la referencia?</string>
+    <string name="change_reference_body">Esta sesión sustituirá a la actual en las comparaciones. No se borra ninguna.</string>
+    <string name="no_reference">Elige primero una referencia.</string>
+    <string name="reference_invalid">No se pudo leer la referencia. Elige otra sesión.</string>
+    <string name="reference_manual">La referencia se capturó a mano, así que no hay recorrido que repetir. Vuelve a capturarla a mano y compara.</string>
+    <string name="reference_no_route">La referencia no tiene un recorrido completo que repetir.</string>
+    <string name="reference_visual_only">Guardada como referencia. Sirve para comparar, no para repetir.</string>
+    <string name="compare_unpaired">SIN PAREJA</string>
+    <string name="compare_counts">%1$s, %2$d sin pareja</string>
+    <string name="unknown_version">versión desconocida</string>
+    <string name="pair_by_hand">Emparejar a mano</string>
+    <string name="pair_by_hand_note">Este par lo eliges tú: puede no ser la misma pantalla ni el mismo estado.</string>
+
+    <!-- Export -->
+    <string name="export_brand">EXPORTAR</string>
+    <string name="export_title">Elige qué compartir</string>
+    <string name="export">Exportar</string>
+    <string name="export_partial">El recorrido acabó con un error, así que esto es solo una parte.</string>
+    <string name="select_all">Seleccionar todas</string>
+    <string name="include_trees">Incluir datos técnicos (textos de pantalla y recorrido)</string>
+    <string name="see_image">Ver imagen</string>
+    <string name="capture_number">Captura %1$d</string>
+    <string name="include_capture">Incluir esta captura</string>
+    <string name="check_risks">Revisa: %1$s</string>
+    <string name="capture_included">%1$s, incluida</string>
+    <string name="capture_excluded">%1$s, fuera</string>
+    <string name="selected_count">%1$d de %2$s</string>
+    <string name="trees_some">Solo se añaden los textos de las capturas elegidas, sin el recorrido.</string>
+    <string name="trees_failed">El recorrido falló: solo se añaden los textos.</string>
+    <string name="trees_no_route">No se pudo comprobar el recorrido original: solo se añaden los textos.</string>
+    <string name="trees_prefix">Se añaden los textos y el principio del recorrido (%1$s): sirve para comparar esa parte, no para repetirlo entero.</string>
+    <string name="trees_all">Se añaden los textos de cada captura y el recorrido, para comparar versiones.</string>
+    <string name="preparing_zip">Preparando el ZIP…</string>
+    <string name="select_one">Selecciona al menos una captura</string>
+    <string name="export_count">Exportar %1$s</string>
+    <string name="export_count_question">¿Exportar %1$s?</string>
+    <string name="export_warning">Las imágenes pueden mostrar datos personales, tuyos o de otras personas. Solo se tapan los campos de texto y las contraseñas: revisa el resto antes de compartirlas.</string>
+    <string name="export_warning_trees">Los datos técnicos incluyen los textos que salen en pantalla.</string>
+    <string name="review_again">Revisar</string>
+    <string name="no_captures_saved">No hay capturas guardadas.</string>
+    <string name="capture_unreadable">No se pudieron leer estas capturas.</string>
+    <string name="cannot_export">Estas capturas no se pueden exportar</string>
+    <string name="export_prepare_failed">No se pudo preparar la exportación.</string>
+    <string name="exported">Capturas exportadas.</string>
+    <string name="export_failed">No se pudo guardar el archivo. Elige otra carpeta.</string>
+
+    <!-- Menu -->
+    <string name="retrieve_last">Recuperar la última sesión</string>
+    <string name="delete_all">Borrar todo</string>
+    <string name="delete_all_title">¿Borrar todo?</string>
+    <string name="delete_all_body">Se borrarán de este móvil todas las sesiones y sus capturas. Los ZIP que hayas exportado siguen donde los guardaste. No se puede deshacer.</string>
+    <string name="delete_all_action">Borrar todo</string>
+    <string name="all_deleted">Todo borrado.</string>
+    <string name="all_deleted_not_engine">Tus sesiones están borradas. Puede quedar una copia de trabajo del último recorrido: conecta Shizuku y vuelve a borrar para quitarla.</string>
+    <string name="privacy">Privacidad</string>
+    <string name="about">Acerca de</string>
+    <string name="about_body">Gratis y de código abierto, con licencia MIT. No tiene acceso a internet, anuncios ni cuentas: las capturas se quedan en este móvil hasta que tú las exportas.</string>
+    <string name="promo_noteshot">Prueba NoteShot</string>
+
+    <!-- Counts -->
+    <plurals name="captures">
+        <item quantity="one">%1$d captura</item>
+        <item quantity="many">%1$d capturas</item>
+        <item quantity="other">%1$d capturas</item>
+    </plurals>
+    <plurals name="pairs">
+        <item quantity="one">%1$d pareja</item>
+        <item quantity="many">%1$d parejas</item>
+        <item quantity="other">%1$d parejas</item>
+    </plurals>
+    <plurals name="flagged">
+        <item quantity="one">%1$d captura puede mostrar datos personales. Dejarla fuera</item>
+        <item quantity="many">%1$d capturas pueden mostrar datos personales. Dejarlas fuera</item>
+        <item quantity="other">%1$d capturas pueden mostrar datos personales. Dejarlas fuera</item>
+    </plurals>
+</resources>
