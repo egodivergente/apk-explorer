@@ -97,4 +97,16 @@ public class ComparisonPlanTest {
         assertEquals(Arrays.asList("inicio","ajustes"),new ArrayList<>(s.keySet()));
         assertEquals(1,s.get("ajustes").get(0).index);
     }
+
+    @Test public void galleryRowsStartEachSectionOnItsOwnLine()throws Exception{
+        JSONObject agent=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0,1,2,3,4);
+        agent.getJSONArray("states").getJSONObject(4).put("section","ajustes");
+        List<Object> rows=GalleryView.rows(GalleryView.sections(agent),3);
+        assertEquals("inicio · 4",rows.get(0));
+        assertEquals(3,((List<?>)rows.get(1)).size());
+        assertEquals(1,((List<?>)rows.get(2)).size());
+        assertEquals("ajustes · 1",rows.get(3));
+        assertEquals(4,((GalleryView.Shot)((List<?>)rows.get(4)).get(0)).index);
+        assertEquals(5,rows.size());
+    }
 }

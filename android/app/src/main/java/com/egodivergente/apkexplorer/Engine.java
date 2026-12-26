@@ -740,16 +740,18 @@ public final class Engine implements Runnable {
         long deadline=System.currentTimeMillis()+SESSION_MS;
         Obs obs=settleApp(1200);
         int count=0;
+        // The control that led to the screen, as it reads there: the route only keeps it in lower case.
+        String opener="";
         while(!stop&&count<=ActionPolicy.MAX_ROUTE_STEPS&&System.currentTimeMillis()<deadline){
             if(!obs.owned){result="external_boundary";resultReason=obs.foreignPkg.isEmpty()||obs.foreignPkg.equals(NO_WINDOWS)?Txt.t("la app no está en pantalla","the app is not on screen"):inFront(obs.foreignPkg);break;}
-            if(keep.contains(count))keepReplayed(obs,steps,count);
+            if(keep.contains(count))keepReplayed(obs,opener,count);
             shownActions=count;
             status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.t("paso ","step ")+Math.min(count+1,last)+Txt.t(" de "," of ")+last;
             // Whatever the reference did after its last screen added nothing to compare.
             if(count>=last){result="replay_complete";break;}
             JSONObject step=steps.getJSONObject(count);
             guard();
-            String kind=step.getString("kind");
+            String kind=step.getString("kind"),pressed="";
             if(stop)break;
             if(kind.equals("back")){
                 String foreign=foreignTop();
@@ -770,15 +772,16 @@ public final class Engine implements Runnable {
                 if(found==0&&!stable.isEmpty())for(int i=0;i<obs.top.size();i++)if(ActionPolicy.stable(obs.top.get(i).label).equals(stable)&&sameKind(obs.top.get(i),step)&&Candidate.allowedAt(obs.cands,i)!=null){found++;index=i;}
                 if(found!=1){
                     // The screen where the run no longer fits is the first thing one wants to see.
-                    if(!keep.contains(count))keepReplayed(obs,steps,count);
+                    if(!keep.contains(count))keepReplayed(obs,opener,count);
                     throw new IOException(brokenAt(count)+(found==0?Txt.t("el control ya no está","the control is no longer there"):Txt.t("hay varios controles iguales","there are several identical controls")));
                 }
                 String changed=revalidate(obs,index);
                 if(stop)break;
                 if(changed!=null)throw new IOException(brokenAt(count)+(changed.startsWith(ON_TOP)?inFront(changed.substring(ON_TOP.length())):changed));
+                pressed=obs.top.get(index).label;
                 if(!obs.topLive.get(index).performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IOException(brokenAt(count)+Txt.t("el control rechazó la pulsación","the control refused the tap"));
             }
-            route.put(step);count++;
+            route.put(step);count++;opener=pressed;
             Obs before=obs;
             obs=settleAfter(before,kind.equals("restart")?1500:300);
             if(before.bitmap!=null&&before.bitmap!=obs.bitmap&&!before.bitmap.isRecycled())before.bitmap.recycle();
@@ -788,12 +791,12 @@ public final class Engine implements Runnable {
         return result;
     }
 
-    private void keepReplayed(Obs obs,JSONArray steps,int step)throws Exception{
+    private void keepReplayed(Obs obs,String opener,int step)throws Exception{
         String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
         ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
         write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
         replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",step)
-            .put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,step==0?"":steps.getJSONObject(step-1).optString("label"))));
+            .put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,opener)));
         shownCaptures=replayStates.size();
     }
 

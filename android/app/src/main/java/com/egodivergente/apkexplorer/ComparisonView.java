@@ -173,6 +173,7 @@ public final class ComparisonView {
             for(int i:plan.unpairedBefore)rows.add(side(a,true,ab,i));
             for(int i:plan.unpairedAfter)rows.add(side(a,false,aa,i));
         }
+        content.addView(sideNames(a));
         ListView list=new ListView(a);list.setDivider(null);list.setDividerHeight(GalleryView.dp(a,8));list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));list.setVerticalScrollBarEnabled(false);
         LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(16*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
         list.setAdapter(new BaseAdapter(){
@@ -194,6 +195,13 @@ public final class ComparisonView {
             }
         });
         content.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+    }
+
+    /** Which side is which, once for the whole list. */
+    private static LinearLayout sideNames(Activity a){
+        LinearLayout names=new LinearLayout(a);names.setPadding(GalleryView.dp(a,12),GalleryView.dp(a,6),GalleryView.dp(a,12),GalleryView.dp(a,4));
+        for(int id:new int[]{R.string.before,R.string.after}){TextView t=GalleryView.label(a,a.getString(id).toUpperCase(Locale.ROOT),11,GalleryView.ACCENT);t.setLetterSpacing(.12f);t.setGravity(Gravity.CENTER_HORIZONTAL);names.addView(t,new LinearLayout.LayoutParams(0,-2,1));}
+        return names;
     }
 
     /** One name when the screen kept its title, both when it changed. */
