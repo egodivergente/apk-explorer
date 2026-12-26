@@ -11,11 +11,13 @@ public final class ActionPolicy {
      * Second layer added in 0.4.0. These verbs were observed (or are likely) to change state, selection,
      * accounts or attached content even when no explicit "confirm" step follows.
      */
-    private static final Pattern RISK_EXTRA = Pattern.compile("\\b(favorite|favorito|favoritos|unfavorite|like|me gusta|star|estrella|destacar|fijar|pin|upscale|escalar|mejorar|enhance|procesar|process|convertir|convert|ejecutar|run|iniciar|start|analizar|analyze|transcribir|transcribe|traducir|translate|renderizar|render|animar|animate|regenerar|regenerate|reintentar|retry|copiar|copy|pegar|paste|duplicar|duplicate|clonar|fusionar|merge|cortar|cut|recortar|trim|rotar|rotate|girar|ocultar|hide|esconder|mostrar oculto|aumentar|reducir|disminuir|incrementar|decrementar|increase|decrease|restaurar|restore|nueva|nuevo|new|conectar|connect|desconectar|disconnect|vincular|autorizar|authorize|abrir flow|abrir en|open in|nueva conversacion|nuevo chat|new chat|new conversation|cambiar|change|modificar|modify|cerrar (la )?conversacion|archivar|archive|responder|reply|respond|preguntar|ask|parar|detener|stop|interrumpir|pausar|pause|razonamiento|reasoning|temperatura|temperature|hacer (una )?foto|tomar (una )?foto|take (a )?photo|camara|camera|grabar|record|dictar|hablar|voz|voice|microfono|escanear|scan|linterna|quitar|quita|retirar|trash|papelera|bin|discard|descartar|cancel subscription|cancelar suscripcion|sign ?out|sign ?in|sign ?up|log ?out|log ?in|logout|cerrar sesion|iniciar sesion|registrar\\w*|salir|exit|mark all|select all|unselect|deselect|marcar|desmarcar|seleccionar|deseleccionar|adjuntar|attach|al agente|to agent|usar en|use in|enviar a|send to|publicar|post|comment\\w*|comentar|pedir|solicitar|request|apply|aplicar|update|actualizar|renovar|renew|top ?up|recargar|checkout|pagos?|payment|unirse|join|follow|seguir|invite|invitar|call|llamar|dial|sms|emergencia|emergency|factory|fabrica|wipe|formatear|format|permisos?|permission|grant|otorgar|bloquear|block|report|reportar|denunciar)\\b");
+    private static final Pattern RISK_EXTRA = Pattern.compile("\\b(favorite|favorito|favoritos|unfavorite|like|me gusta|star|estrella|destacar|fijar|pin|upscale|escalar|mejorar|enhance|procesar|process|convertir|convert|ejecutar|run|iniciar|start|analizar|analyze|transcribir|transcribe|traducir|translate|renderizar|render|animar|animate|regenerar|regenerate|reintentar|retry|copiar|copy|pegar|paste|duplicar|duplicate|clonar|fusionar|merge|cortar|cut|recortar|trim|rotar|rotate|girar|ocultar|hide|esconder|mostrar oculto|aumentar|reducir|disminuir|incrementar|decrementar|increase|decrease|restaurar|restore|nueva|nuevo|new|conectar|connect|desconectar|disconnect|vincular|autorizar|authorize|abrir flow|abrir en|open in|nueva conversacion|nuevo chat|new chat|new conversation|cambiar|change|modificar|modify|cerrar (la )?conversacion|archivar|archive|responder|reply|respond|preguntar|ask|parar|detener|stop|interrumpir|pausar|pause|razonamiento|reasoning|temperatura|temperature|hacer (una )?foto|tomar (una )?foto|take (a )?photo|camara|camera|grabar|record|dictar|hablar|voz|voice|microfono|escanear|scan|linterna|quitar|quita|retirar|trash|papelera|bin|discard|descartar|cancel subscription|cancelar suscripcion|sign ?out|sign ?in|sign ?up|log ?out|log ?in|logout|cerrar sesion|iniciar sesion|registrar\\w*|salir|exit|mark all|select all|unselect|deselect|marcar|desmarcar|seleccionar|deseleccionar|adjuntar|attach|al agente|to agent|usar en|use in|enviar a|send to|publicar|post|comment\\w*|comentar|pedir|solicitar|request|apply|aplicar|update|actualizar|renovar|renew|top ?up|recargar|checkout|pagos?|payment|unirse|join|follow|seguir|invite|invitar|call|llamar|dial|sms|emergencia|emergency|factory|fabrica|wipe|formatear|format|permisos?|permission|grant|otorgar|bloquear|block|report|reportar|denunciar|capturar|^capture$)\\b");
     /** "Ámbito: Global", "Modo: Medio": a control that shows its current value is a setting selector. */
     /** "Ver proyectos en lista/cuadrícula": persistent layout preference, not content. */
     private static final Pattern VIEW_MODE = Pattern.compile("\\b(ver|mostrar|show|view|cambiar a)\\b.*\\b(lista|cuadricula|grid|list|tarjetas|cards|compacto|compact)\\b");
     private static final Pattern SELECTOR = Pattern.compile("^[^:]{2,45}:\\s+\\S.*");
+    /** "General 1 captura Actualizado: 1:26": a card that says when it changed. It opens content; it is not a setting. */
+    private static final Pattern DATED = Pattern.compile("^[^:]*\\b(actualizad[oa]|ultima (actualizacion|modificacion|edicion)|modificad[oa]|editad[oa]|cread[oa]|guardad[oa]|exportad[oa]|abiert[oa]|vist[oa]|updated|last (update|change)|modified|edited|created|saved|exported|opened|viewed):\\s.*");
     private static final Pattern SENSITIVE_SETTING = Pattern.compile("\\b(wi-?fi|bluetooth|modo avion|airplane|nfc|ubicacion|location|brillo|brightness|volumen|volume|biometri\\w*|huella|fingerprint|pin|contrasena|password|clave)\\b");
 
     /** Reason given to controls without any text; {@link Candidate} shows it without a label. */
@@ -29,7 +31,7 @@ public final class ActionPolicy {
         if (s.isEmpty()) return unlabelled();
         if (s.equals("+")) return Txt.t("acción de añadir","add action");
         if (VIEW_MODE.matcher(s).find()) return Txt.t("cambio de vista (preferencia de la app)","view change (app preference)");
-        if (SELECTOR.matcher(s).matches()) return Txt.t("selector de ajuste (etiqueta: valor)","setting selector (label: value)");
+        if (SELECTOR.matcher(s).matches() && !DATED.matcher(s).matches()) return Txt.t("selector de ajuste (etiqueta: valor)","setting selector (label: value)");
         if (RISK.matcher(s).find() || RISK_EXTRA.matcher(s).find()) return Txt.t("acción sensible","sensitive action");
         if (SENSITIVE_SETTING.matcher(s).find()) return Txt.t("ajuste sensible","sensitive setting");
         return null;
@@ -38,6 +40,21 @@ public final class ActionPolicy {
     public static String identity(String label) {
         String s=Normalizer.normalize(label,Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim();
         return String.join(" ",new java.util.LinkedHashSet<>(java.util.Arrays.asList(s.split("\\s+"))));
+    }
+    /** Parts of a label that change by themselves between two runs: counts, times and dates. */
+    private static final Pattern VOLATILE = Pattern.compile("\\S*\\d\\S*|[ap]\\.?|m\\.?|[ap]\\.?m\\.?|hoy|ayer|ahora|hace|min|h|today|yesterday|now|ago|(ene|feb|mar|abr|may|jun|jul|ago|sept?|oct|nov|dic|jan|apr|aug|dec)\\.?");
+    /**
+     * What stays of a label when time goes by: "General 1 captura Actualizado: 1:26 p. m." and
+     * "General 2 capturas Actualizado: 26 dic" are the same control. Empty when nothing stable is left.
+     */
+    public static String stable(String label) {
+        StringBuilder out = new StringBuilder();
+        for (String w : identity(label).split("\\s+")) {
+            if (w.isEmpty() || VOLATILE.matcher(w).matches()) continue;
+            if (w.length() > 3 && w.endsWith("s")) w = w.substring(0, w.length() - 1);
+            out.append(out.length() == 0 ? "" : " ").append(w);
+        }
+        return out.toString();
     }
     public static int priority(String label, boolean bottomTab) {
         String s=identity(label);

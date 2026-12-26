@@ -187,7 +187,10 @@ public final class Engine implements Runnable {
         return new JSONObject().put("label",ActionPolicy.identity(n.label)).put("resource_id",n.resId==null?"":n.resId).put("class",n.cls).put("kind","click");
     }
     private static boolean matches(UiNode n,JSONObject s)throws Exception {
-        return ActionPolicy.identity(n.label).equals(s.getString("label")) && (n.resId==null?"":n.resId).equals(s.getString("resource_id")) && n.cls.equals(s.getString("class"));
+        return ActionPolicy.identity(n.label).equals(s.getString("label")) && sameKind(n,s);
+    }
+    private static boolean sameKind(UiNode n,JSONObject s)throws Exception {
+        return (n.resId==null?"":n.resId).equals(s.getString("resource_id")) && n.cls.equals(s.getString("class"));
     }
     private static String shell(String... args) throws Exception {
         Process p=new ProcessBuilder(args).redirectErrorStream(true).start();
@@ -739,6 +742,9 @@ public final class Engine implements Runnable {
             else{
                 int found=0,index=-1;
                 for(int i=0;i<obs.top.size();i++)if(matches(obs.top.get(i),step)&&Candidate.allowedAt(obs.cands,i)!=null){found++;index=i;}
+                // Same control with another count or date: only when nothing matches exactly, and only if it is the only one.
+                String stable=ActionPolicy.stable(step.getString("label"));
+                if(found==0&&!stable.isEmpty())for(int i=0;i<obs.top.size();i++)if(ActionPolicy.stable(obs.top.get(i).label).equals(stable)&&sameKind(obs.top.get(i),step)&&Candidate.allowedAt(obs.cands,i)!=null){found++;index=i;}
                 if(found!=1)throw new IOException(brokenAt(count)+(found==0?Txt.t("el control ya no está","the control is no longer there"):Txt.t("hay varios controles iguales","there are several identical controls")));
                 String changed=revalidate(obs,index);
                 if(stop)break;
