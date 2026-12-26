@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     private boolean connecting, destroyed, backTaken;
     private volatile boolean pollBusy, collecting;
     private File exportFile;
+    private AlertDialog ready;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final OnBackInvokedCallback toExplore=()->go("explore");
@@ -103,6 +104,9 @@ public final class MainActivity extends Activity {
         state.putString("finished",finishedId);state.putString("pending",pendingMode);state.putString("export",exportFile==null?"":exportFile.getName());super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy(){destroyed=true;handler.removeCallbacksAndMessages(null);Shizuku.removeRequestPermissionResultListener(permission);Shizuku.removeBinderReceivedListener(started);io.shutdown();super.onDestroy();}
+
+    /** Turning the phone redraws the page; whatever is open on top, a gallery or a half-made selection, stays. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration now){super.onConfigurationChanged(now);home();}
 
     // ---------- drawing ----------
     private void home(){
@@ -197,7 +201,7 @@ public final class MainActivity extends Activity {
                 CaptureControlsService.engine=engine;CaptureControlsService.lastError="";
                 startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",mode));
                 updateStatus(data);
-                if(mode.equals("observe"))new AlertDialog.Builder(this).setTitle(R.string.observe_ready_title).setMessage(getString(R.string.observe_ready_body,appName(s.pkg)))
+                if(mode.equals("observe"))ready=new AlertDialog.Builder(this).setTitle(R.string.observe_ready_title).setMessage(getString(R.string.observe_ready_body,appName(s.pkg)))
                     .setPositiveButton(getString(R.string.open_app,appName(s.pkg)),(d,w)->openTarget()).setNegativeButton(R.string.close,null).show();
             });
         }catch(Exception e){
@@ -233,6 +237,7 @@ public final class MainActivity extends Activity {
         if(destroyed)return;
         String id=data.optString("session_id"),state=data.optString("state");currentSession=id;
         boolean was=s.active;s.active=data.optBoolean("running");
+        if(!s.active&&ready!=null){ready.dismiss();ready=null;}
         String next=state.equals("stopping")?getString(R.string.stopping):data.optString("message");
         boolean changed=!next.equals(engineMessage);engineMessage=next;
         if(s.active){s.mode=data.optString("mode",s.mode);if(was&&!changed)return;s.message=next;if(was)screen.setStatus(next);else home();return;}

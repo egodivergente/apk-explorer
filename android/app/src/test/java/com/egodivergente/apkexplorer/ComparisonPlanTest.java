@@ -115,4 +115,17 @@ public class ComparisonPlanTest {
         assertEquals(4,((GalleryView.Shot)((List<?>)rows.get(4)).get(0)).index);
         assertEquals(5,rows.size());
     }
+
+    @Test public void turningThePhoneKeepsTheSameCaptureInSight()throws Exception{
+        JSONObject agent=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0,1,2,3,4,5,6,7);
+        for(int i=5;i<8;i++)agent.getJSONArray("states").getJSONObject(i).put("section","ajustes");
+        LinkedHashMap<String,List<GalleryView.Shot>> sections=GalleryView.sections(agent);
+        List<Object> tall=GalleryView.rows(sections,3),wide=GalleryView.rows(sections,6);
+        GalleryView.Shot second=GalleryView.firstShot(tall,2);
+        assertEquals(3,second.index);
+        assertEquals(1,GalleryView.rowOf(wide,second));
+        assertEquals(5,GalleryView.firstShot(tall,3).index);
+        assertEquals(2,GalleryView.rowOf(wide,GalleryView.firstShot(tall,3)));
+        assertEquals(0,GalleryView.rowOf(wide,null));
+    }
 }

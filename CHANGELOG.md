@@ -2,6 +2,12 @@
 
 Versiones de la app Android. La herramienta de PC se publica con el código.
 
+## 1.0.1 (2026-12-26)
+
+- Girar el móvil ya no cierra la galería, la comparación ni la revisión antes de exportar: conservas el sitio y lo que habías elegido.
+- La galería aprovecha el ancho en horizontal, y la revisión deja sitio a las capturas.
+- El aviso «Todo listo» se cierra si terminas la captura sin haber abierto la app.
+
 ## 1.0.0 (2026-12-26)
 
 Primera versión estable.

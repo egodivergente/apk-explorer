@@ -71,8 +71,7 @@ public final class GalleryView {
                 ZipFile zip=new ZipFile(archive);open[0]=zip;
                 JSONObject agent=readAgent(zip);
                 LinkedHashMap<String,List<Shot>> sections=sections(agent);
-                int columns=columns(a);
-                List<Object> rows=rows(sections,columns);List<Shot> flat=new ArrayList<>();
+                List<Shot> flat=new ArrayList<>();
                 for(List<Shot> shots:sections.values())flat.addAll(shots);
                 int count=report.optInt("captures");String version=report.optString("app_version");
                 String summary=appName(a,report.optString("package"))+(version.isEmpty()?"":" "+version)+" · "+a.getResources().getQuantityString(R.plurals.captures,count,count);
@@ -80,7 +79,13 @@ public final class GalleryView {
                 main.post(()->{
                     if(!dialog.isShowing())return;
                     info.setText(warnings!=null&&warnings.length()>0?summary+"\n"+warnings.optString(0):summary);
-                    list.setAdapter(new Rows(a,zip,rows,columns,io,shot->viewer(a,zip,flat,flat.indexOf(shot))));list.setVisibility(View.VISIBLE);
+                    Runnable fill=()->{int columns=columns(a);list.setAdapter(new Rows(a,zip,rows(sections,columns),columns,io,shot->viewer(a,zip,flat,flat.indexOf(shot))));};
+                    fill.run();list.setVisibility(View.VISIBLE);
+                    list.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+                        if(oldRight==oldLeft||right-left==oldRight-oldLeft)return;
+                        Shot seen=firstShot(((Rows)list.getAdapter()).rows,list.getFirstVisiblePosition());
+                        list.post(()->{if(!dialog.isShowing())return;fill.run();list.setSelection(rowOf(((Rows)list.getAdapter()).rows,seen));});
+                    });
                 });
             }catch(Exception e){main.post(()->{info.setTextColor(ERROR);info.setText(R.string.session_unreadable);});}
         });}catch(RejectedExecutionException ignored){}
@@ -97,6 +102,18 @@ public final class GalleryView {
             for(int i=0;i<shots.size();i+=columns)rows.add(new ArrayList<>(shots.subList(i,Math.min(shots.size(),i+columns))));
         }
         return rows;
+    }
+
+    /** The first capture at or below a row. */
+    static Shot firstShot(List<Object> rows,int from){
+        for(int i=Math.max(0,from);i<rows.size();i++)if(rows.get(i) instanceof List)return (Shot)((List<?>)rows.get(i)).get(0);
+        return null;
+    }
+
+    /** The row holding a capture, or its heading when it opens a section, so turning the phone keeps the place. */
+    static int rowOf(List<Object> rows,Shot shot){
+        for(int i=0;i<rows.size();i++)if(rows.get(i) instanceof List){int at=((List<?>)rows.get(i)).indexOf(shot);if(at>=0)return at==0&&i>0&&!(rows.get(i-1) instanceof List)?i-1:i;}
+        return 0;
     }
 
     private static final class Rows extends BaseAdapter {

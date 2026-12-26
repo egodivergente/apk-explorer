@@ -340,6 +340,7 @@ final class ExportReview {
         final Set<Integer> loading=new HashSet<>();
         Dialog dialog; ZipFile zip; ExportPlan data; boolean[] selected;
         boolean technical, busy; volatile boolean closed;
+        LinearLayout above, below; View[] head, foot;
         TextView subtitle, partial, risk, note, error; CheckBox all; Switch tech; Button export; ListView list; ProgressBar progress; BaseAdapter adapter;
 
         Screen(Activity a,File source,Callback cb){this.a=a;this.source=source;this.cb=cb;}
@@ -373,6 +374,8 @@ final class ExportReview {
 
             list=new ListView(a);list.setDivider(new ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(8));list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setVerticalScrollBarEnabled(false);
             frame.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+            above=new LinearLayout(a);above.setOrientation(LinearLayout.VERTICAL);below=new LinearLayout(a);below.setOrientation(LinearLayout.VERTICAL);
+            list.setHeaderDividersEnabled(false);list.setFooterDividersEnabled(false);list.addHeaderView(above,null,false);list.addFooterView(below,null,false);
 
             tech=new Switch(a);tech.setText(str(R.string.include_trees));tech.setTextColor(Color.WHITE);tech.setTextSize(15);tech.setMinHeight(dp(56));
             tech.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));tech.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0x66d9b98a,0xff59616f}));
@@ -386,12 +389,27 @@ final class ExportReview {
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);frame.addView(export,lp);
             export.setOnClickListener(v->{GalleryView.press(v);confirm();});
 
+            head=new View[]{heading,subtitle,partial,risk,all};foot=new View[]{tech,note};
+            arrange(frame);
+            frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)frame.post(()->arrange(frame));});
             dialog.setContentView(frame);
             Window w=dialog.getWindow();
             if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new ColorDrawable(BG));}
             dialog.setOnDismissListener(d->{closed=true;worker.execute(()->{try{if(zip!=null)zip.close();}catch(IOException ignored){}});worker.shutdown();});
             dialog.show();
             worker.execute(this::load);
+        }
+
+        /** With the phone on its side there is no room for a fixed heading: it scrolls with the captures and only the button stays. */
+        void arrange(LinearLayout frame){
+            boolean low=a.getResources().getConfiguration().screenHeightDp<480;
+            if(low==(head[0].getParent()==above))return;
+            for(View v:head){((ViewGroup)v.getParent()).removeView(v);if(low)above.addView(v);}
+            for(View v:foot){((ViewGroup)v.getParent()).removeView(v);if(low)below.addView(v);}
+            if(low)return;
+            for(int i=0;i<4;i++)frame.addView(head[i],1+i);
+            frame.addView(all,frame.indexOfChild(list));
+            for(int i=0;i<foot.length;i++)frame.addView(foot[i],frame.indexOfChild(list)+1+i);
         }
 
         /** Runs on the worker; {@code zip} is only touched from the worker after this point. */
