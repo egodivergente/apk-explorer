@@ -2,7 +2,7 @@
 <resources>
 
     <!-- App -->
-    <string name="privacy_url">https://egodivergente.github.io/apk-explorer/privacidad/</string>
+    <string name="privacy_url">https://egodivergente.com/apk-explorer/privacidad/</string>
     <string name="cancel">Cancelar</string>
     <string name="close">Cerrar</string>
     <string name="delete">Borrar</string>
@@ -156,7 +156,7 @@
     <string name="select_one">Selecciona al menos una captura</string>
     <string name="export_count">Exportar %1$s</string>
     <string name="export_count_question">¿Exportar %1$s?</string>
-    <string name="export_warning">Las imágenes pueden mostrar datos personales, tuyos o de otras personas. No se tapa ni se difumina nada: compártelas solo si las has revisado.</string>
+    <string name="export_warning">Las imágenes pueden mostrar datos personales, tuyos o de otras personas. Solo se tapan los campos de texto y las contraseñas: revisa el resto antes de compartirlas.</string>
     <string name="export_warning_trees">Los datos técnicos incluyen los textos que salen en pantalla.</string>
     <string name="review_again">Revisar</string>
     <string name="no_captures_saved">No hay capturas guardadas.</string>

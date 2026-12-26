@@ -6,7 +6,7 @@
     <string name="brand" translatable="false">APK EXPLORER</string>
     <string name="shizuku_url" translatable="false">https://shizuku.rikka.app/download/</string>
     <string name="promo_url" translatable="false">https://github.com/egodivergente/noteshot-app</string>
-    <string name="privacy_url">https://egodivergente.github.io/apk-explorer/privacidad/#en</string>
+    <string name="privacy_url">https://egodivergente.com/apk-explorer/privacidad/#en</string>
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
     <string name="delete">Delete</string>
@@ -163,7 +163,7 @@
     <string name="select_one">Select at least one capture</string>
     <string name="export_count">Export %1$s</string>
     <string name="export_count_question">Export %1$s?</string>
-    <string name="export_warning">Images can show personal data, yours or someone else\'s. Nothing is hidden or blurred: share them only if you have checked them.</string>
+    <string name="export_warning">Images can show personal data, yours or someone else\'s. Only text and password fields are covered: check the rest before sharing.</string>
     <string name="export_warning_trees">The technical data includes the texts shown on screen.</string>
     <string name="review_again">Review</string>
     <string name="no_captures_saved">There are no saved captures.</string>
