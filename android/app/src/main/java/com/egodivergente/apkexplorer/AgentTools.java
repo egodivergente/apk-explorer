@@ -428,17 +428,14 @@ final class AgentTools implements McpServer.Tools {
         Bitmap sheet = Bitmap.createBitmap(cols * cellW + (cols + 1) * gap, rows * (cellH + label) + (rows + 1) * gap, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(sheet);
         canvas.drawColor(Color.rgb(0x11, 0x15, 0x1d));
-        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        text.setColor(Color.rgb(0xe5, 0xea, 0xfa));
-        text.setTextSize(20);
+        Paint ink = new Paint();
+        ink.setColor(Color.rgb(0xe5, 0xea, 0xfa));
         Paint frame = new Paint(Paint.FILTER_BITMAP_FLAG);
         JSONArray listed = new JSONArray();
         for (int i = 0; i < batch.size(); i++) {
             JSONObject s = batch.get(i);
             int x = gap + (i % 3) * (cellW + gap), y = gap + (i / 3) * (cellH + label + gap);
-            String title = String.format(java.util.Locale.ROOT, "%02d · %s", s.getInt("number"), s.optString("title"));
-            int fit = text.breakText(title, true, cellW, null);
-            canvas.drawText(fit < title.length() ? title.substring(0, Math.max(0, fit - 1)) + "…" : title, x, y + 26, text);
+            for (int[] r : numberBlocks(s.getInt("number"), x + 2, y + 8, 5)) canvas.drawRect(r[0], r[1], r[2], r[3], ink);
             File image = AgentSessions.entry(folder, s.getString("image"));
             Bitmap b = image == null ? null : decodeSmall(image, cellW, cellH);
             if (b != null) {
@@ -455,6 +452,30 @@ final class AgentTools implements McpServer.Tools {
         sheet.recycle();
         return new Result().addImage(Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP), "image/jpeg")
                 .addText(new JSONObject().put("session_id", id).put("page", page).put("pages", pages).put("screens", listed).toString());
+    }
+
+    /** 3×5 dot digits, row by row. */
+    private static final String[] DIGITS = {"111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001",
+            "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111"};
+
+    /**
+     * Squares that draw a capture number (at least two digits) from (x, y), each dot cell px wide.
+     * The sheet does not draw text: a shell process cannot load the system fonts on recent Android,
+     * and drawText then aborts it, so the titles go in the text of the reply.
+     */
+    static List<int[]> numberBlocks(int number, int x, int y, int cell) {
+        String digits = String.format(java.util.Locale.ROOT, "%02d", Math.max(0, number));
+        List<int[]> out = new java.util.ArrayList<>();
+        for (int d = 0; d < digits.length(); d++) {
+            String glyph = DIGITS[digits.charAt(d) - '0'];
+            int left = x + d * 4 * cell;
+            for (int i = 0; i < glyph.length(); i++)
+                if (glyph.charAt(i) == '1') {
+                    int cx = left + (i % 3) * cell, cy = y + (i / 3) * cell;
+                    out.add(new int[]{cx, cy, cx + cell, cy + cell});
+                }
+        }
+        return out;
     }
 
     /** The whole file is there: PNG signature at the start and the IEND chunk at the end. */

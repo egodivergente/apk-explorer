@@ -1,9 +1,12 @@
 package com.egodivergente.apkexplorer;
 
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
+import java.util.List;
 import org.junit.Test;
 
 public class AgentToolsTest {
@@ -28,5 +31,19 @@ public class AgentToolsTest {
         byte[] notPng = png(40);
         notPng[1] = 'X';
         assertFalse(AgentTools.completePng(notPng));
+    }
+
+    @Test public void numbersAreDrawnWithSquaresNotFonts() {
+        // "07": the 0 has 12 dots, the 7 has 7; the 7 starts one glyph (3 cells + 1 gap) to the right.
+        List<int[]> seven = AgentTools.numberBlocks(7, 10, 20, 5);
+        assertEquals(19, seven.size());
+        assertArrayEquals(new int[]{10, 20, 15, 25}, seven.get(0));
+        int minX = Integer.MAX_VALUE, maxX = 0, minY = Integer.MAX_VALUE, maxY = 0;
+        for (int[] r : seven) { minX = Math.min(minX, r[0]); maxX = Math.max(maxX, r[2]); minY = Math.min(minY, r[1]); maxY = Math.max(maxY, r[3]); }
+        assertEquals(10, minX);
+        assertEquals(10 + 7 * 5, maxX);
+        assertEquals(20, minY);
+        assertEquals(20 + 5 * 5, maxY);
+        assertEquals(8 + 12 + 12, AgentTools.numberBlocks(100, 0, 0, 1).size());
     }
 }

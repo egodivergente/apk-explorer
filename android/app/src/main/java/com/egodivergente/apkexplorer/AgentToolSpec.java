@@ -61,7 +61,7 @@ final class AgentToolSpec {
                         .put("include_tree", bool("Add the hierarchy summary (default true)")),
                 arr("session_id", "number"), readOnly()));
         t.put(tool("get_overview", "Overview sheet",
-                "Up to 9 numbered captures of a session on one image, to see it at a glance before opening single screens. page starts at 1.",
+                "Up to 9 captures of a session on one image, each with its number drawn above it (the titles come in the text part), to see it at a glance before opening single screens. page starts at 1.",
                 props().put("session_id", str("Session id")).put("page", integer("Page of 9 captures, from 1", 1, 999)), arr("session_id"), readOnly()));
         t.put(tool("replay", "Repeat a run",
                 "Repeat a finished explore session on the app as it is installed now, keeping a screen at the same steps, to compare before and after a change. "
