@@ -159,6 +159,15 @@ public class ExplorationModelTest {
         for (ExplorationModel.Act a : m.screens.get("s001").acts) assertFalse("controls of the menu belong to the menu", a.label.equals("Renombrar"));
     }
 
+    /** An editor whose first text is a tool name far from the top is called like the control that opened it. */
+    @Test public void aLooseTitleGivesWayToAShortOpener() {
+        assertEquals("Recortar", ExplorationModel.titleOr("A", true, " Recortar "));
+        assertEquals("Ajustes", ExplorationModel.titleOr("Ajustes", false, "Más opciones"));
+        assertEquals("Lápiz", ExplorationModel.titleOr("Lápiz", true, ""));
+        assertEquals("Lápiz", ExplorationModel.titleOr("Lápiz", true, "Activo App de plantas 6 capturas Más acciones Actualizado: 14:34"));
+        assertEquals("Más acciones", ExplorationModel.titleOr("", false, "Más acciones"));
+    }
+
     /** A route that is missing once is tried again after a restart instead of giving up the screens behind it. */
     @Test public void aRouteMissingForAMomentIsRecovered() {
         ExplorationModel m = new ExplorationModel(); SimApp app = new SimApp(); List<String> captures = new ArrayList<>();

@@ -23,10 +23,12 @@ public final class ExplorationModel {
     /** Title of a screen that shows no heading. */
     static String untitled() { return Txt.t(UNTITLED_ES, UNTITLED_EN); }
     private static boolean isUntitled(String heading) { return heading.equals(UNTITLED_ES) || heading.equals(UNTITLED_EN); }
-    /** A menu shows no heading of its own: it is named after the control that opened it. */
-    static String titleOr(String title, String opener) {
-        if (title != null && !title.isEmpty() && !isUntitled(title)) return title;
+    /** A menu shows no heading of its own: it is named after the control that opened it.
+     *  @param loose the title is only the first text found, far from the top, so a short opener describes the screen better. */
+    static String titleOr(String title, boolean loose, String opener) {
         String o = opener == null ? "" : opener.trim();
+        boolean named = title != null && !title.isEmpty() && !isUntitled(title);
+        if (named && !(loose && !o.isEmpty() && o.length() <= 40)) return title;
         return o.isEmpty() ? untitled() : o.length() > 40 ? o.substring(0, 40).trim() : o;
     }
 
@@ -94,6 +96,9 @@ public final class ExplorationModel {
 
     /** @param heading the screen heading without tab/filter suffix; two nearly identical frames under one heading are one screen. */
     public Seen observe(ScreenSignature sig, long[] hash, List<Candidate> cands, String title, String heading, String sectionHint) {
+        return observe(sig, hash, cands, title, false, heading, sectionHint);
+    }
+    public Seen observe(ScreenSignature sig, long[] hash, List<Candidate> cands, String title, boolean looseTitle, String heading, String sectionHint) {
         observations++;
         Screen best = null; int bestDistance = Integer.MAX_VALUE; String how = "";
         for (Screen s : screens.values()) {
@@ -112,7 +117,7 @@ public final class ExplorationModel {
         if (best == null) {
             Screen s = new Screen();
             s.id = String.format(Locale.ROOT, "s%03d", screens.size() + 1);
-            s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = titleOr(title, p != null && p.type.equals("click") ? p.label : "");
+            s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = titleOr(title, looseTitle, p != null && p.type.equals("click") ? p.label : "");
             if (from != null && p != null && p.type.equals("click")) {
                 Act a = from.act(p.actKey);
                 boolean tab = a != null && Candidate.TAB.equals(a.kind) && sig.windows == from.sig.windows;

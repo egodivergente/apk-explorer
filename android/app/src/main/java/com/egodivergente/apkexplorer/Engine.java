@@ -89,7 +89,7 @@ public final class Engine implements Runnable {
         List<Candidate> cands=new ArrayList<>();
         List<ActionPolicy.Win> wins=new ArrayList<>();
         ScreenSignature sig; int[] thumb; long[] hash; Bitmap bitmap; String xml="", foreignPkg="", title="", section="", block="";
-        boolean owned; int windows, w=W, h=H; String heading=""; StabilityTracker.Verdict verdict;
+        boolean owned,looseTitle; int windows, w=W, h=H; String heading=""; StabilityTracker.Verdict verdict;
     }
     /** The session reached DISK_LIMIT: nothing else can be captured. */
     private static final class DiskFull extends IOException {
@@ -460,6 +460,7 @@ public final class Engine implements Runnable {
             if(best==null||n.height()>best.height())best=n;
         }
         if(best!=null)return best.text.trim();
+        o.looseTitle=true;
         for(UiNode n:o.top)if(!n.clickable&&!n.inClickable&&n.visible&&!n.text.isEmpty()&&n.text.length()<=40)return n.text.trim();
         return ExplorationModel.untitled();
     }
@@ -676,7 +677,7 @@ public final class Engine implements Runnable {
                 if(!obs.owned){result="external_boundary";resultReason=Txt.t("no se pudo volver a la app","the app could not be reopened");break;}
                 continue;
             }
-            ExplorationModel.Seen seen=model.observe(obs.sig,obs.hash,obs.cands,obs.title,obs.heading,obs.section);
+            ExplorationModel.Seen seen=model.observe(obs.sig,obs.hash,obs.cands,obs.title,obs.looseTitle,obs.heading,obs.section);
             if(seen.isNew){
                 try{capture(obs,seen.screen);}catch(IOException e){model.error(Txt.t("Captura no guardada: ","Capture not saved: ")+human(e),seen.screen.id);resultReason=human(e);break;}
             }
@@ -742,7 +743,7 @@ public final class Engine implements Runnable {
             String stem=String.format(Locale.ROOT,"screen-%04d",replayStates.size()+1);
             ByteArrayOutputStream png=new ByteArrayOutputStream();obs.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
             write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
-            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count).put("title",ExplorationModel.titleOr(titleWithVariant(obs),count==0?"":steps.getJSONObject(count-1).optString("label"))));
+            replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",count).put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,count==0?"":steps.getJSONObject(count-1).optString("label"))));
             shownCaptures=replayStates.size();shownActions=count;
             status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.actions(count);
             if(count>=steps.length()){result="replay_complete";break;}
@@ -864,7 +865,7 @@ public final class Engine implements Runnable {
         try{
             if(o.verdict==StabilityTracker.Verdict.TIMEOUT_LOADING||o.verdict==StabilityTracker.Verdict.TIMEOUT_UNSTABLE)
                 model.warn(unsettled(o,ms),model.current);
-            ExplorationModel.Seen seen=model.observe(o.sig,o.hash,o.cands,o.title,o.heading,o.section);
+            ExplorationModel.Seen seen=model.observe(o.sig,o.hash,o.cands,o.title,o.looseTitle,o.heading,o.section);
             if(!seen.isNew)return Txt.t("Ya estaba capturada · ","Already captured · ")+seen.screen.title;
             capture(o,seen.screen);
             captureMeta.put(seen.screen.id,new JSONObject().put("capture_index",model.capturedCount()).put("capture_mode","manual")
