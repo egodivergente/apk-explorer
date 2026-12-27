@@ -9,6 +9,7 @@ Versiones de la app Android. La herramienta de PC se publica con el código.
 - Las sesiones de los agentes van en su propia carpeta, sin mezclarse con las de la app; el móvil guarda las 10 últimas.
 - La app y un agente ya no pueden lanzar un recorrido a la vez: el segundo recibe un aviso y no toca nada.
 - `explorer.py --inspect` y `replay_capture.py` usan la app instalada en el móvil, sin compilar nada en el ordenador.
+- El recorrido automático sigue aunque bloquees el móvil o se apague la pantalla: antes se cortaba a las pocas capturas.
 
 ## 1.0.1 (2026-12-26)
 

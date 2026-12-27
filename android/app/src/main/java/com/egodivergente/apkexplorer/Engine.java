@@ -77,6 +77,7 @@ public final class Engine implements Runnable {
     private final List<JSONObject> replayStates=new ArrayList<>();
     private UiAutomation ui;
     private VirtualDisplay display;
+    private android.os.PowerManager.WakeLock awake;
     private HandlerThread thread;
     private ImageReader reader;
     private int displayId=-1;
@@ -233,6 +234,27 @@ public final class Engine implements Runnable {
     private static VirtualDisplay createTrustedDisplay(DisplayManager dm, android.view.Surface surface, int flags) {
         return dm.createVirtualDisplay("APK Explorer", W, H, 320, surface, flags);
     }
+    /**
+     * The virtual display has its own power group. With the phone screen off that group falls asleep a few seconds after
+     * it is created and the app's windows vanish from it, so a screen wake lock bound to this display alone keeps it on
+     * while the run lasts. The phone screen is left as it is. Null when Android does not offer it; the run still works
+     * with the screen on.
+     */
+    @SuppressWarnings("deprecation")
+    private static android.os.PowerManager.WakeLock keepAwake(Context c,int displayId){
+        try{
+            android.os.PowerManager pm=c.getSystemService(android.os.PowerManager.class);
+            java.lang.reflect.Method m=android.os.PowerManager.class.getMethod("newWakeLock",int.class,String.class,int.class);
+            int level=android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK|android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP;
+            android.os.PowerManager.WakeLock w=(android.os.PowerManager.WakeLock)m.invoke(pm,level,"apkexplorer:virtual-display",displayId);
+            w.setReferenceCounted(false);
+            w.acquire(SESSION_MS+60000L);
+            return w;
+        }catch(Throwable e){
+            System.err.println(Txt.t("La pantalla virtual no se puede mantener encendida: ","The virtual display cannot be kept on: ")+e);
+            return null;
+        }
+    }
     private void open() throws Exception {
         Context shellContext=context.createPackageContext("com.android.shell",Context.CONTEXT_IGNORE_SECURITY);
         thread=new HandlerThread("explorer-display");thread.start();
@@ -244,6 +266,7 @@ public final class Engine implements Runnable {
         int flags=1|2|8|(1<<6)|(1<<8)|(1<<10)|(1<<11)|(1<<12)|(1<<13)|(1<<14)|(1<<15);
         display=createTrustedDisplay(shellContext.getSystemService(DisplayManager.class),reader.getSurface(),flags);
         if(display==null || (displayId=display.getDisplay().getDisplayId())<=0) throw new IOException(Txt.t("No se pudo crear una pantalla virtual","A virtual display could not be created"));
+        awake=keepAwake(shellContext,displayId);
         IBinder binder=(IBinder)Class.forName("android.os.ServiceManager").getMethod("getService",String.class).invoke(null,"window");
         Object wm=Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface",IBinder.class).invoke(null,binder);
         Class.forName("android.view.IWindowManager").getMethod("setDisplayImePolicy",int.class,int.class).invoke(wm,displayId,0);
@@ -259,7 +282,7 @@ public final class Engine implements Runnable {
         String activity=shell("cmd","package","resolve-activity","--brief","--user","0",pkg);
         component=Arrays.stream(activity.split("\\R")).filter(s->s.matches("[\\w.]+/[\\w.$]+" )).findFirst().orElseThrow(()->new IOException(Txt.t("App sin actividad de inicio","This app has no launcher screen")));
         launch(true);
-        report.put("display_id",displayId).put("ime_policy","local").put("force_stop",false);
+        report.put("display_id",displayId).put("ime_policy","local").put("force_stop",false).put("display_kept_awake",awake!=null);
     }
     /** Starts the launcher activity on the virtual display. Fresh = new task (no force stop, no data cleared). */
     private void launch(boolean fresh) throws Exception {
@@ -662,6 +685,7 @@ public final class Engine implements Runnable {
           try{
             try{if(ui!=null)UiAutomation.class.getMethod("disconnect").invoke(ui);}catch(Exception ignored){}
             // Observe mode never owns a display, so it never releases one.
+            try{if(awake!=null&&awake.isHeld())awake.release();}catch(Exception ignored){}
             try{if(display!=null){display.release();report.put("display_released",true);}}catch(Exception e){result="error";try{report.put("cleanup_error",Txt.t("no se pudo cerrar la pantalla virtual","the virtual display could not be closed")).put("error_detail",e.toString());}catch(Exception ignored){}}
             if(reader!=null)reader.close();if(thread!=null)thread.quitSafely();
             try{
