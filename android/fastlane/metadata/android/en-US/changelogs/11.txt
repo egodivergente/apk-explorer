@@ -1,0 +1,4 @@
+AI agents (Claude Code, Codex, Cursor or any MCP client) can now use it: they walk through your apps and review each screenshot with its buttons, texts and sizes.
+• By default, only debuggable apps; you choose any other.
+• The app and an agent never explore at the same time.
+• The automatic run keeps going when you lock the phone.

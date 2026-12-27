@@ -1,0 +1,4 @@
+Ahora la pueden usar agentes de IA (Claude Code, Codex, Cursor u otro cliente MCP): recorren tus apps y revisan cada captura con sus botones, textos y medidas.
+• Por defecto, solo apps depurables; cualquier otra la eliges tú.
+• La app y un agente nunca exploran a la vez.
+• El recorrido sigue aunque bloquees el móvil.
