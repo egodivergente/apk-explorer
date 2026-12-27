@@ -56,12 +56,22 @@ With several phones connected, add `--serial SERIAL` (or set `ANDROID_SERIAL`). 
 "args": ["shell", "-T", "CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp --allow com.mycompany.app"]
 ```
 
-**In Termux**, with `rish` set up:
+**In Termux**, without a computer, with Shizuku's `rish`:
+
+1. In Shizuku, under "Use Shizuku in terminal apps", export `rish` and `rish_shizuku.dex`. Copy them to `$PREFIX/bin`, replace `PKG` with `com.termux` inside `rish` and make the dex read-only: `chmod 400 $PREFIX/bin/rish_shizuku.dex`.
+2. The first time you use `rish`, Shizuku asks on screen whether to let Termux in.
+3. Check the connection and set up the agent with the launcher:
 
 ```
-python apk_explorer_mcp.py --rish
-rish -c 'CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp'
+python apk_explorer_mcp.py --rish --check
 ```
+
+```json
+"command": "python",
+"args": ["/path/to/apk_explorer_mcp.py", "--rish", "--allow", "com.mycompany.app"]
+```
+
+Always start the server through the launcher, not with plain `rish -c`. Without a terminal, `rish` (seen with Shizuku 13.6 on Android 17) sends part of the replies through its error output and reorders long ones, and if it is killed it leaves the server running on the phone. The launcher runs `rish` in a terminal, where everything arrives in order, and stops the server if the launcher goes away.
 
 ## Which apps it can explore
 

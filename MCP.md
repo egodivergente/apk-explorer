@@ -56,12 +56,22 @@ Con varios móviles conectados, añade `--serial SERIAL` (o define `ANDROID_SERI
 "args": ["shell", "-T", "CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp --allow com.miempresa.app"]
 ```
 
-**En Termux**, con `rish` ya configurado:
+**En Termux**, sin ordenador, con `rish` de Shizuku:
+
+1. En Shizuku, en el apartado de apps de terminal, exporta `rish` y `rish_shizuku.dex`. Cópialos a `$PREFIX/bin`, cambia `PKG` por `com.termux` dentro de `rish` y deja el dex de solo lectura: `chmod 400 $PREFIX/bin/rish_shizuku.dex`.
+2. La primera vez que uses `rish`, Shizuku pregunta en pantalla si deja entrar a Termux.
+3. Comprueba la conexión y configura el agente con el lanzador:
 
 ```
-python apk_explorer_mcp.py --rish
-rish -c 'CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp'
+python apk_explorer_mcp.py --rish --check
 ```
+
+```json
+"command": "python",
+"args": ["/ruta/a/apk_explorer_mcp.py", "--rish", "--allow", "com.miempresa.app"]
+```
+
+Arranca el servidor siempre con el lanzador, no con `rish -c` a secas. Sin terminal, `rish` (visto con Shizuku 13.6 en Android 17) saca parte de las respuestas por su salida de errores y desordena las largas, y si se cierra de golpe deja el servidor encendido en el móvil. El lanzador abre `rish` en un terminal, donde todo llega en orden, y para el servidor si el lanzador desaparece.
 
 ## Qué apps puede explorar
 
