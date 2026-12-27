@@ -1,0 +1,13 @@
+{
+  "name": "egodivergente",
+  "owner": { "name": "egodivergente", "url": "https://github.com/egodivergente" },
+  "metadata": { "description": "Plugins for reviewing Android apps with an AI agent." },
+  "plugins": [
+    {
+      "name": "apk-explorer",
+      "source": "./plugins/apk-explorer",
+      "description": "Lets the agent walk through your Android app on the phone, look at every screen and review its design, before and after a change.",
+      "category": "design"
+    }
+  ]
+}

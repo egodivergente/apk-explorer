@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "apk-explorer",
+  "version": "1.0.0",
+  "description": "Lets the agent walk through your Android app on the phone, look at every screen and review its design, before and after a change.",
+  "author": { "name": "egodivergente", "url": "https://github.com/egodivergente" },
+  "homepage": "https://github.com/egodivergente/apk-explorer/blob/main/MCP.en.md",
+  "repository": "https://github.com/egodivergente/apk-explorer",
+  "license": "MIT",
+  "keywords": ["android", "apk", "ui", "design", "audit", "screenshots", "accessibility"],
+  "logo": "assets/icon.png",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "APK Explorer",
+        "shortDescription": "Review the screens of your Android app",
+        "developerName": "egodivergente",
+        "category": "Design",
+        "websiteURL": "https://github.com/egodivergente/apk-explorer",
+        "privacyPolicyURL": "https://egodivergente.com/apk-explorer/privacidad/",
+        "defaultPrompt": ["Audit the design of my Android app", "Compare my app before and after this change"]
+      }
+    }
+  }
+}

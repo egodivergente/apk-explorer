@@ -10,6 +10,45 @@ El servidor corre **en el móvil, dentro de la app instalada**, con el mismo mot
 - **Desde el ordenador:** ADB con la depuración USB o inalámbrica autorizada. Para el lanzador, Python 3.8 o posterior, sin más dependencias. No hace falta Shizuku.
 - **Desde el propio móvil:** [Termux](https://termux.dev) y `rish` de [Shizuku](https://shizuku.rikka.app/), para agentes que corren en Termux.
 
+## Instalarlo como plugin
+
+El plugin trae el servidor y una guía de auditoría, para que baste con pedir «audita el diseño de mi app». Necesita Python 3.8 o posterior (en Termux, `pkg install python`).
+
+**Claude Code** (2.1.275 o posterior):
+
+```
+/plugin install apk-explorer --marketplace egodivergente/apk-explorer
+```
+
+**Codex:**
+
+```
+codex plugin marketplace add egodivergente/apk-explorer
+codex plugin add apk-explorer@egodivergente
+```
+
+**Antigravity CLI**, en el ordenador o en Termux:
+
+```
+agy plugin install https://github.com/egodivergente/apk-explorer/tree/main/plugins/apk-explorer
+```
+
+Abre una sesión nueva del agente y pídele la auditoría. El servidor arranca aunque no haya móvil: lo busca al usar la primera herramienta y, si falta algo, el agente te dice qué. En el ordenador usa ADB; en Termux, `rish` ([cómo prepararlo](#en-termux)).
+
+### Permitir más apps o elegir el móvil
+
+Sin tocar nada, el agente solo puede explorar apps depurables. Para añadir otras, crea `~/.config/apk-explorer/config.json`, que vale para todos los agentes de ese equipo:
+
+```json
+{ "allow": ["com.miempresa.app"], "serial": "SERIAL" }
+```
+
+Las dos opciones son opcionales; `serial` solo hace falta con varios móviles por ADB, y `ANDROID_SERIAL` o `--serial` ganan a lo que ponga aquí. También admite `allow_any`, `lang`, `adb` y `rish`. Se lee al conectar con el móvil: después de cambiarlo, abre una sesión nueva. En Claude Code puedes ponerlo en los ajustes del plugin, con `/plugin configure apk-explorer@egodivergente`.
+
+## Configurar solo el servidor
+
+Para otros clientes MCP, o si prefieres no usar el plugin. Descarga este repositorio y usa el lanzador `pc/apk_explorer_mcp.py`.
+
 Comprueba la conexión antes de configurar el agente:
 
 ```
@@ -17,8 +56,6 @@ python pc/apk_explorer_mcp.py --check
 ```
 
 Responde con el móvil, la versión, qué apps se pueden explorar y las 13 herramientas.
-
-## Configurarlo
 
 **Claude Code:**
 
@@ -56,30 +93,34 @@ Con varios móviles conectados, añade `--serial SERIAL` (o define `ANDROID_SERI
 "args": ["shell", "-T", "CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp --allow com.miempresa.app"]
 ```
 
-**En Termux**, sin ordenador, con `rish` de Shizuku:
+### En Termux
+
+Sin ordenador, con `rish` de Shizuku. Para el plugin bastan los dos primeros pasos:
 
 1. En Shizuku, en el apartado de apps de terminal, exporta `rish` y `rish_shizuku.dex`. Cópialos a `$PREFIX/bin`, cambia `PKG` por `com.termux` dentro de `rish` y deja el dex de solo lectura: `chmod 400 $PREFIX/bin/rish_shizuku.dex`.
 2. La primera vez que uses `rish`, Shizuku pregunta en pantalla si deja entrar a Termux.
 3. Comprueba la conexión y configura el agente con el lanzador:
 
 ```
-python apk_explorer_mcp.py --rish --check
+python apk_explorer_mcp.py --check
 ```
 
 ```json
 "command": "python",
-"args": ["/ruta/a/apk_explorer_mcp.py", "--rish", "--allow", "com.miempresa.app"]
+"args": ["/ruta/a/apk_explorer_mcp.py", "--allow", "com.miempresa.app"]
 ```
+
+En Termux, el lanzador usa `rish` sin que se lo pidas si lo encuentra y no has elegido un móvil por ADB; `--rish` lo fuerza.
 
 Arranca el servidor siempre con el lanzador, no con `rish -c` a secas. Sin terminal, `rish` (visto con Shizuku 13.6 en Android 17) saca parte de las respuestas por su salida de errores y desordena las largas, y si se cierra de golpe deja el servidor encendido en el móvil. El lanzador abre `rish` en un terminal, donde todo llega en orden, y para el servidor si el lanzador desaparece.
 
 ## Qué apps puede explorar
 
-Por defecto, **solo las apps depurables**: las que estás desarrollando. Cualquier otra la tienes que nombrar tú al arrancar el servidor, con `--allow com.paquete.app` (se repite o se separa con comas); `--allow-any` abre todas. El agente no puede cambiarlo: si pide una app no permitida, recibe una negativa que le dice que te lo pida.
+Por defecto, **solo las apps depurables**: las que estás desarrollando. Cualquier otra la tienes que nombrar tú, en la configuración o al arrancar el servidor con `--allow com.paquete.app` (se repite o se separa con comas); `--allow-any` abre todas. Ninguna herramienta del servidor lo cambia: si pide una app no permitida, recibe una negativa que le dice que te lo pida.
 
 La misma regla vale para leer: las capturas de una sesión solo llegan al agente si su app está permitida en ese momento.
 
-Esto frena un error del agente o una instrucción inyectada en lo que lee. No protege de alguien que ya tenga una shell en tu móvil.
+Esto frena un error del agente o una instrucción inyectada en lo que lee. No protege de alguien que ya tenga una shell en tu móvil, ni de un agente al que dejes editar tus archivos de configuración sin preguntar.
 
 ## Herramientas
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts the plugin's server with whichever Python 3 this system has. start.cmd does the same on Windows.
+here=$(cd "$(dirname "$0")" && pwd) || exit 1
+for python in python3 python; do
+  if "$python" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1 </dev/null; then
+    exec "$python" "$here/plugin_server.py" "$@"
+  fi
+done
+echo "apk-explorer: Python 3.8 or later is needed (python3 or python in the PATH). In Termux: pkg install python" >&2
+exit 127

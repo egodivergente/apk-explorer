@@ -1,6 +1,12 @@
 # Cambios
 
-Versiones de la app Android. La herramienta de PC se publica con el código.
+Versiones de la app Android. La herramienta de PC y el plugin para agentes se publican con el código.
+
+## Plugin para agentes 1.0.0
+
+- Un plugin para Claude Code, Codex y Antigravity CLI con el servidor y una guía de auditoría visual. Funciona con APK Explorer 1.1.0, desde el ordenador o desde Termux. Cómo instalarlo, en [MCP.md](MCP.md#instalarlo-como-plugin).
+- El servidor del plugin arranca aunque no haya móvil conectado y lo busca al usar la primera herramienta.
+- El lanzador usa `rish` solo en Termux y admite un archivo de configuración con las apps permitidas.
 
 ## 1.1.0 (2026-12-27)
 

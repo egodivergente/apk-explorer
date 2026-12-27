@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "apk-explorer": {
+      "command": "./server/start",
+      "args": []
+    }
+  }
+}

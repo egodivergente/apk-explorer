@@ -1,0 +1,3 @@
+# The plugin runs from a clone on any system: its scripts keep their own line endings.
+*.cmd text eol=crlf
+plugins/apk-explorer/server/start text eol=lf

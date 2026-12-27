@@ -1,0 +1,31 @@
+{
+  "name": "apk-explorer",
+  "displayName": "APK Explorer",
+  "version": "1.0.0",
+  "description": "Lets the agent walk through your Android app on the phone, look at every screen and review its design, before and after a change.",
+  "author": { "name": "egodivergente", "url": "https://github.com/egodivergente" },
+  "homepage": "https://github.com/egodivergente/apk-explorer/blob/main/MCP.en.md",
+  "repository": "https://github.com/egodivergente/apk-explorer",
+  "license": "MIT",
+  "keywords": ["android", "apk", "ui", "design", "audit", "screenshots", "accessibility"],
+  "mcpServers": {
+    "apk-explorer": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/server/start",
+      "args": ["--allow", "${user_config.allow}", "--serial", "${user_config.serial}"]
+    }
+  },
+  "userConfig": {
+    "allow": {
+      "type": "string",
+      "title": "Apps it may explore",
+      "description": "Package names separated by commas, e.g. com.mycompany.app. Leave empty to allow only debuggable apps, the ones you are developing.",
+      "default": ""
+    },
+    "serial": {
+      "type": "string",
+      "title": "Phone (ADB serial)",
+      "description": "Only if you connect several phones at once. See it with: adb devices",
+      "default": ""
+    }
+  }
+}

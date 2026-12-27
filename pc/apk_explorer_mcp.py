@@ -8,6 +8,9 @@ phone and joins the agent's stdin and stdout to it. Standard library only. See M
   python apk_explorer_mcp.py --rish         on the phone itself, from Termux with Shizuku's rish instead of ADB
 
 Without --allow, agents can explore only debuggable apps (the ones being developed).
+
+In Termux, rish is used without asking for it when it is there and no ADB phone was chosen. The same options can be kept
+in ~/.config/apk-explorer/config.json (or the file in APK_EXPLORER_CONFIG); the command line wins over it.
 """
 import argparse
 import io
@@ -28,6 +31,67 @@ def fail(message):
     raise SystemExit(2)
 
 
+TERMUX = "/data/data/com.termux/files/usr"
+CONFIG_KEYS = {"allow": (str, list), "allow_any": (bool,), "serial": (str,), "adb": (str,), "rish": (bool, str), "lang": (str,)}
+
+
+def in_termux():
+    return "TERMUX_VERSION" in os.environ or os.environ.get("PREFIX", "").startswith(TERMUX)
+
+
+def find_rish():
+    found = shutil.which("rish")
+    if found:
+        return found
+    # An agent in a proot may have another PATH.
+    return TERMUX + "/bin/rish" if os.access(TERMUX + "/bin/rish", os.X_OK) else None
+
+
+def config_path():
+    return Path(os.environ.get("APK_EXPLORER_CONFIG") or Path.home() / ".config/apk-explorer/config.json")
+
+
+def read_config():
+    """What the person set for every agent on this computer. A mistake stops the start: it must not go unnoticed."""
+    path = config_path()
+    try:
+        values = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        fail(f"no se puede leer {path}: {exc}")
+    if not isinstance(values, dict):
+        fail(f"{path} tiene que ser un objeto JSON, por ejemplo {{\"allow\": [\"com.miempresa.app\"]}}.")
+    for key, value in values.items():
+        if key not in CONFIG_KEYS:
+            fail(f"opción desconocida en {path}: {key}. Valen: {', '.join(CONFIG_KEYS)}.")
+        if not isinstance(value, CONFIG_KEYS[key]) or isinstance(value, list) and not all(isinstance(v, str) for v in value):
+            fail(f"valor no válido en {path} para {key}.")
+    if values.get("lang") not in (None, "es", "en"):
+        fail(f"en {path}, lang solo puede ser es o en.")
+    return values
+
+
+def settle(options, config):
+    """Completes the command line with the config file and picks rish or ADB when nobody said which."""
+    if config.get("allow"):
+        allow = config["allow"]
+        options.allow = (options.allow or []) + ([allow] if isinstance(allow, str) else allow)
+    options.allow_any = options.allow_any or config.get("allow_any", False)
+    options.lang = options.lang or config.get("lang")
+    if options.rish:
+        return options
+    by_adb = options.serial or options.adb or os.environ.get("ANDROID_SERIAL")
+    options.adb = options.adb or config.get("adb")
+    if not by_adb and config.get("rish"):
+        options.rish = config["rish"]
+    elif config.get("serial"):
+        options.serial = options.serial or os.environ.get("ANDROID_SERIAL") or config["serial"]
+    elif "rish" not in config and not by_adb and not options.adb and in_termux():
+        options.rish = find_rish() or False
+    return options
+
+
 def find_adb(explicit=""):
     if explicit:
         return explicit
@@ -40,6 +104,9 @@ def find_adb(explicit=""):
                  Path.home() / "Library/Android/sdk", Path.home() / "Android/Sdk"):
         if root and (Path(root) / "platform-tools" / name).exists():
             return str(Path(root) / "platform-tools" / name)
+    if in_termux():
+        fail("en Termux hace falta rish. Expórtalo desde Shizuku (apartado de apps de terminal), cópialo a $PREFIX/bin "
+             "y pon com.termux en PKG. Pasos: https://github.com/egodivergente/apk-explorer/blob/main/MCP.md")
     fail("no se encuentra adb. Instala Android platform-tools o indica --adb RUTA.")
 
 
@@ -58,7 +125,7 @@ def choose(found, serial=""):
         return found[0]
     if not found:
         fail("no hay ningún móvil conectado por ADB con la depuración autorizada.")
-    fail("hay varios móviles conectados; elige uno con --serial: " + ", ".join(found) + ".")
+    fail("hay varios móviles conectados: " + ", ".join(found) + f". Elige uno con --serial o con \"serial\" en {config_path()}.")
 
 
 def server_args(options):
@@ -186,7 +253,7 @@ class Phone:
 
     def __init__(self, options):
         if options.rish:
-            self.prefix = [options.rish if isinstance(options.rish, str) else (shutil.which("rish") or "rish"), "-c"]
+            self.prefix = [options.rish if isinstance(options.rish, str) else (find_rish() or "rish"), "-c"]
             self.label = "este móvil (rish)"
             self.tty = True
         else:
@@ -295,7 +362,7 @@ def main(argv=None):
     p.add_argument("--lang", choices=("es", "en"), help="Idioma de las respuestas (por defecto, el del móvil)")
     p.add_argument("--rish", nargs="?", const=True, default=False, metavar="RUTA", help="En el móvil, desde Termux, con rish de Shizuku")
     p.add_argument("--check", action="store_true", help="Comprueba el móvil y la app, lista las herramientas y sale")
-    options = p.parse_args(argv)
+    options = settle(p.parse_args(argv), read_config())
     args = server_args(options)
     phone = Phone(options)
     phone.ready()

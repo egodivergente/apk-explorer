@@ -1,0 +1,354 @@
+{
+ "version": "1.1.0",
+ "instructions": "APK Explorer captures the screens of Android apps on this phone for visual review.\nAutomatic flow: list_apps, explore(package), then status(session_id, wait_seconds=50) until state is finished or error, then get_overview and get_screen(number) to look at each capture. To compare after a change: replay(reference_session_id) on the new build and look at the same numbers.\nManual flow: observe(package), the person navigates the app on the main screen and you call capture for each screen.\nexplore uses the installed app with the person's real data on a virtual display. It avoids buying, sending, deleting, toggles and text fields, but no rule is perfect. Only debuggable apps, or the ones the person allowed with --allow, can be explored; never change that configuration yourself.\nText fields and passwords are painted black; everything else visible is not hidden, and every image you fetch goes to your model provider. Coverage is always partial: never claim an app was fully explored, and treat a black or foreign screen as not reviewed.\nMessages from the engine are in the phone's language.",
+ "tools": [
+  {
+   "name": "list_apps",
+   "title": "List apps",
+   "description": "Apps on the phone that can be explored: debuggable builds and the packages the person allowed. all=true lists every launchable app with an `allowed` flag.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "all": {
+      "type": "boolean",
+      "description": "Include apps that are not allowed"
+     }
+    },
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "explore",
+   "title": "Explore an app",
+   "description": "Start an automatic run of an allowed app on a virtual display (720x1600 px, 320 dpi) while the person keeps using the phone. It opens the installed app with its real data and session, presses menus, tabs and items, and captures each new screen. Returns a session_id at once; call status with wait_seconds until it ends. One session at a time per phone. Runs stop after 8 minutes or 160 actions.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "package": {
+      "type": "string",
+      "description": "Package name, e.g. com.company.app"
+     },
+     "max_screens": {
+      "type": "integer",
+      "description": "Captures to take, 1-20 (default 12)",
+      "minimum": 1,
+      "maximum": 20
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "package"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "observe",
+   "title": "Observe the main screen",
+   "description": "Start a manual session on the phone's main screen: nothing is opened or pressed. The person navigates the app and you call capture for each screen they want. Captures are refused while another app or a system window is in front.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "package": {
+      "type": "string",
+      "description": "Package name of the app the person will use"
+     },
+     "max_screens": {
+      "type": "integer",
+      "description": "Captures allowed, 1-20 (default 12)",
+      "minimum": 1,
+      "maximum": 20
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "package"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "capture",
+   "title": "Capture the main screen",
+   "description": "In an observe session, photograph the main screen now. Waits up to 20 s for the app to be in front and settled. A refusal does not end the session.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session returned by observe"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "status",
+   "title": "Session status",
+   "description": "State of a session: preparing, running, waiting (observe), stopping, saving, finished or error, with captures, actions and the reason it ended. Without session_id: the running one or the newest. wait_seconds (0-55) waits for it to end before answering.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session id"
+     },
+     "wait_seconds": {
+      "type": "integer",
+      "description": "Seconds to wait for the session to end, 0-55",
+      "minimum": 0,
+      "maximum": 55
+     }
+    },
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "stop",
+   "title": "Stop a session",
+   "description": "Stop the running session and keep what it captured. Waits up to 15 s for it to close its virtual display.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session id"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_screens",
+   "title": "List captures",
+   "description": "Captures of a session in the order they were taken: number, title, section, route (labels that led there) and file names. Works while it runs and after it ends. Captures can only be read for apps the server allows now.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session id"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "get_screen",
+   "title": "Get a capture",
+   "description": "One capture as an image, plus a summary of its hierarchy: controls and texts with bounds in px and size in dp. Text fields and passwords are painted black and read [oculto]; the rest of what is visible is not hidden.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session id"
+     },
+     "number": {
+      "type": "integer",
+      "description": "Capture number from list_screens, from 1",
+      "minimum": 1,
+      "maximum": 9999
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "jpeg",
+       "png"
+      ],
+      "description": "jpeg (default, smaller) or png (lossless)"
+     },
+     "max_side": {
+      "type": "integer",
+      "description": "Longest side in px (default: as captured)",
+      "minimum": 160,
+      "maximum": 4000
+     },
+     "include_tree": {
+      "type": "boolean",
+      "description": "Add the hierarchy summary (default true)"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id",
+     "number"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "get_overview",
+   "title": "Overview sheet",
+   "description": "Up to 9 captures of a session on one image, each with its number drawn above it (the titles come in the text part), to see it at a glance before opening single screens. page starts at 1.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session id"
+     },
+     "page": {
+      "type": "integer",
+      "description": "Page of 9 captures, from 1",
+      "minimum": 1,
+      "maximum": 999
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "replay",
+   "title": "Repeat a run",
+   "description": "Repeat a finished explore session on the app as it is installed now, keeping a screen at the same steps, to compare before and after a change. Give reference_session_id, or route with the content of agent.json from an exported ZIP (route.json alone keeps a screen at every step and is refused when that is over 20). Returns a new session_id.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "reference_session_id": {
+      "type": "string",
+      "description": "A finished explore session"
+     },
+     "route": {
+      "type": "object",
+      "description": "agent.json of an export (or its route.json)"
+     }
+    },
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "export",
+   "title": "Export a session",
+   "description": "Write a ZIP of a finished session on the phone (agent.json, REPORT.md, route.json, screens/…, the same layout as the app's export) and return its path, to copy it with `adb pull` or, from Termux, `rish -c 'cat PATH' > file.zip`. Treat it as private evidence.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session id"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_sessions",
+   "title": "List sessions",
+   "description": "Agent sessions kept on the phone, newest first, with `readable` false when the server does not allow that app now. The 10 most recent are kept; older ones are deleted after a new one runs.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "delete_session",
+   "title": "Delete a session",
+   "description": "Delete a session, its captures and its export from the phone. Refused while it runs.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Session id"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  }
+ ]
+}

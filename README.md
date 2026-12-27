@@ -21,7 +21,9 @@ Hay tres formas de usarlo:
 |---|---|---|
 | **[App Android](android/README.md)** | Captura mientras navegas tú, o recorre la app sola en una pantalla virtual. Guarda cada sesión, compara el antes y el después y exporta un ZIP que revisas antes. | El móvil, con [Shizuku](https://shizuku.rikka.app/). |
 | **[Herramienta de PC](pc/README.md)** | Explora una APK por ADB, genera una galería HTML y un mapa de navegación, y puede dibujar pantallas Compose y XML desde el código. | Windows o Linux, con Python y ADB. |
-| **[Agentes de IA (MCP)](MCP.md)** | Claude Code, Codex, Cursor u otro agente recorre tus apps con el motor de la app, mira cada captura con sus botones y medidas, y hace una auditoría visual. Por defecto, solo de las apps que estás desarrollando. | ADB desde el ordenador, o Termux en el móvil. |
+| **[Agentes de IA (plugin y MCP)](MCP.md)** | Claude Code, Codex, Cursor u otro agente recorre tus apps con el motor de la app, mira cada captura con sus botones y medidas, y hace una auditoría visual. Por defecto, solo de las apps que estás desarrollando. | ADB desde el ordenador, o Termux en el móvil. |
+
+El plugin para agentes se instala con una orden: `/plugin install apk-explorer --marketplace egodivergente/apk-explorer` en Claude Code. [Codex, Antigravity y los demás](MCP.md#instalarlo-como-plugin).
 
 ## Descargar
 

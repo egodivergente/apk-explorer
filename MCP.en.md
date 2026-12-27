@@ -10,6 +10,45 @@ The server runs **on the phone, inside the installed app**, with the same engine
 - **From a computer:** ADB with USB or wireless debugging authorized. For the launcher, Python 3.8 or later, nothing else. Shizuku is not needed.
 - **On the phone itself:** [Termux](https://termux.dev) and Shizuku's `rish`, for agents that run in Termux.
 
+## Install it as a plugin
+
+The plugin brings the server and an audit guide, so that asking "audit the design of my app" is enough. It needs Python 3.8 or later (in Termux, `pkg install python`).
+
+**Claude Code** (2.1.275 or later):
+
+```
+/plugin install apk-explorer --marketplace egodivergente/apk-explorer
+```
+
+**Codex:**
+
+```
+codex plugin marketplace add egodivergente/apk-explorer
+codex plugin add apk-explorer@egodivergente
+```
+
+**Antigravity CLI**, on the computer or in Termux:
+
+```
+agy plugin install https://github.com/egodivergente/apk-explorer/tree/main/plugins/apk-explorer
+```
+
+Open a new session of the agent and ask for the audit. The server starts even with no phone: it looks for one when the first tool is used and, if something is missing, the agent tells you what. On the computer it uses ADB; in Termux, `rish` ([how to prepare it](#in-termux)).
+
+### Allow more apps or choose the phone
+
+As installed, the agent can explore only debuggable apps. To add others, create `~/.config/apk-explorer/config.json`, which serves every agent on that computer:
+
+```json
+{ "allow": ["com.mycompany.app"], "serial": "SERIAL" }
+```
+
+Both are optional; `serial` is only needed with several phones over ADB, and `ANDROID_SERIAL` or `--serial` win over it. It also takes `allow_any`, `lang`, `adb` and `rish`. It is read when connecting to the phone: after changing it, open a new session. In Claude Code you can set it in the plugin's settings, with `/plugin configure apk-explorer@egodivergente`.
+
+## Set up only the server
+
+For other MCP clients, or if you prefer not to use the plugin. Download this repository and use the launcher, `pc/apk_explorer_mcp.py`.
+
 Check the connection before setting up the agent:
 
 ```
@@ -17,8 +56,6 @@ python pc/apk_explorer_mcp.py --check
 ```
 
 It answers with the phone, the version, which apps can be explored and the 13 tools.
-
-## Setup
 
 **Claude Code:**
 
@@ -56,30 +93,34 @@ With several phones connected, add `--serial SERIAL` (or set `ANDROID_SERIAL`). 
 "args": ["shell", "-T", "CLASSPATH=$(pm path com.egodivergente.apkexplorer | head -n1 | cut -d: -f2) app_process / com.egodivergente.apkexplorer.Mcp --allow com.mycompany.app"]
 ```
 
-**In Termux**, without a computer, with Shizuku's `rish`:
+### In Termux
+
+Without a computer, with Shizuku's `rish`. For the plugin, the first two steps are enough:
 
 1. In Shizuku, under "Use Shizuku in terminal apps", export `rish` and `rish_shizuku.dex`. Copy them to `$PREFIX/bin`, replace `PKG` with `com.termux` inside `rish` and make the dex read-only: `chmod 400 $PREFIX/bin/rish_shizuku.dex`.
 2. The first time you use `rish`, Shizuku asks on screen whether to let Termux in.
 3. Check the connection and set up the agent with the launcher:
 
 ```
-python apk_explorer_mcp.py --rish --check
+python apk_explorer_mcp.py --check
 ```
 
 ```json
 "command": "python",
-"args": ["/path/to/apk_explorer_mcp.py", "--rish", "--allow", "com.mycompany.app"]
+"args": ["/path/to/apk_explorer_mcp.py", "--allow", "com.mycompany.app"]
 ```
+
+The launcher uses `rish` on its own when it finds it in Termux and you have not chosen a phone over ADB; `--rish` forces it.
 
 Always start the server through the launcher, not with plain `rish -c`. Without a terminal, `rish` (seen with Shizuku 13.6 on Android 17) sends part of the replies through its error output and reorders long ones, and if it is killed it leaves the server running on the phone. The launcher runs `rish` in a terminal, where everything arrives in order, and stops the server if the launcher goes away.
 
 ## Which apps it can explore
 
-By default, **only debuggable apps**: the ones you are developing. Any other app must be named by you when starting the server, with `--allow com.package.app` (repeat it or separate with commas); `--allow-any` opens them all. The agent cannot change this: asking for an app that is not allowed returns a refusal telling it to ask you.
+By default, **only debuggable apps**: the ones you are developing. Any other app must be named by you, in the configuration or when starting the server with `--allow com.package.app` (repeat it or separate with commas); `--allow-any` opens them all. No tool of the server changes this: asking for an app that is not allowed returns a refusal telling it to ask you.
 
 The same rule applies to reading: the captures of a session reach the agent only if its app is allowed at that moment.
 
-This stops an agent's mistake or an instruction injected in what it reads. It does not protect against someone who already has a shell on your phone.
+This stops an agent's mistake or an instruction injected in what it reads. It does not protect against someone who already has a shell on your phone, nor against an agent you let edit your configuration files without asking.
 
 ## Tools
 

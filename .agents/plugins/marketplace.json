@@ -1,0 +1,12 @@
+{
+  "name": "egodivergente",
+  "interface": { "displayName": "egodivergente" },
+  "plugins": [
+    {
+      "name": "apk-explorer",
+      "source": { "source": "local", "path": "./plugins/apk-explorer" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Design"
+    }
+  ]
+}
