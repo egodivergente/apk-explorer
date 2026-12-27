@@ -94,6 +94,7 @@ Typical flow: `list_apps`, `explore`, `status` with `wait_seconds=50` until it e
 - A run uses the installed app **with your data and your session**. It avoids buying, sending, deleting, toggles and text fields, but no rule is perfect: use a test account if there is anything important inside.
 - Text fields and passwords are painted black before saving. **Everything else visible is not hidden, and every image the agent fetches reaches its AI provider.**
 - One session at a time per phone, also against the app: the second one gets a notice and touches nothing.
+- `explore` and `replay` work with the phone screen off, because the run happens on a virtual display. If the audited app is open on the main screen, they do not start. `observe` needs the screen on and the person in front of it.
 - Agent sessions live in `/data/local/tmp/apk-explorer-agent/`, apart from the app's and from `explorer.py`'s. The 10 newest are kept; `delete_session` removes one.
 - Start the server the same way every time (ADB, or `rish` without root): as root, its folders may end up out of ADB's reach.
 - A run stops after 8 minutes or 160 actions, with up to 20 captures per session. Coverage is always partial.

@@ -94,6 +94,7 @@ Flujo típico: `list_apps`, `explore`, `status` con `wait_seconds=50` hasta que 
 - El recorrido usa la app instalada **con tus datos y tu sesión**. Evita comprar, enviar, borrar, interruptores y campos de texto, pero ninguna regla es perfecta: usa una cuenta de prueba si dentro hay algo importante.
 - Los campos de texto y las contraseñas se tapan de negro antes de guardar. **El resto de lo visible no se oculta, y cada imagen que pide el agente llega a su proveedor de IA.**
 - Una sesión cada vez por móvil, también frente a la app: la segunda recibe un aviso y no toca nada.
+- `explore` y `replay` funcionan con la pantalla del móvil apagada, porque el recorrido va en una pantalla virtual. Si la app que se audita está abierta en la pantalla principal, no empiezan. `observe` necesita la pantalla encendida y a la persona delante.
 - Las sesiones de los agentes van en `/data/local/tmp/apk-explorer-agent/`, aparte de las de la app y de las de `explorer.py`. Se guardan las 10 últimas; `delete_session` borra una.
 - Arranca el servidor siempre de la misma forma (ADB, o `rish` sin root): con root, sus carpetas pueden quedar fuera del alcance de ADB.
 - Cada recorrido se detiene a los 8 minutos o a las 160 acciones, y hasta 20 capturas por sesión. La cobertura siempre es parcial.

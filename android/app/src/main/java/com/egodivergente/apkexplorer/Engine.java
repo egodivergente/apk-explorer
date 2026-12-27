@@ -288,13 +288,22 @@ public final class Engine implements Runnable {
         if(observe) throw new IllegalStateException(Txt.t("La observación no actúa sobre la app","Observing never acts on the app"));
         if(displayId<=0 || display==null || !display.getDisplay().isValid()) throw new IOException(Txt.t("Pantalla virtual no disponible","The virtual display is not available"));
         List<AccessibilityWindowInfo> physical=ui.getWindowsOnAllDisplays().get(0);
-        if(physical==null) throw new IOException(Txt.t("No se pudo comprobar la pantalla principal","The main display could not be checked"));
+        if(physical==null){
+            // With the screen off Android lists no windows on it: nobody can be using the app there.
+            android.view.Display main=context.getSystemService(DisplayManager.class).getDisplay(0);
+            if(main!=null && mainScreenDark(main.getState()))return;
+            throw new IOException(Txt.t("No se pudo comprobar la pantalla principal","The main display could not be checked"));
+        }
         for(AccessibilityWindowInfo w:physical){
             // A floating bubble or edge handle of the audited app is not the app being used.
             if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
             AccessibilityNodeInfo root=w.getRoot();
             if(root!=null && pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName())) throw new IOException(appName(pkg)+Txt.t(" está abierta en tu pantalla principal. Cambia a otra app y vuelve a probar."," is open on your main screen. Switch to another app and try again."));
         }
+    }
+    /** The main screen is off or dozing (always-on clock at most), so no app on it is in use. */
+    static boolean mainScreenDark(int state){
+        return state==android.view.Display.STATE_OFF||state==android.view.Display.STATE_DOZE||state==android.view.Display.STATE_DOZE_SUSPEND;
     }
     /** A hung shell command must not abort the audit: report it and let the caller recover. */
     private boolean tryBack(){try{back();return true;}catch(Exception e){return false;}}
