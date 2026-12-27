@@ -1,19 +1,35 @@
 # Inspección visual de APK para agentes
 
-## Auditoría antes/después con la APK nativa 0.2.0
+Si el agente admite MCP (Claude Code, Codex, Cursor…), usa el [servidor MCP](../MCP.md):
+sesiones, capturas y árbol de controles bajo demanda, sin pasar por el disco del PC.
+Esta página cubre los comandos de una sola vez.
 
-Usa una referencia exportada por la app Android. El agente puede repetirla sin
-operar su interfaz ni instalar nada (ADB autorizado y serial explícito):
+## Motor
+
+`--inspect` y `replay_capture.py` ejecutan el motor de APK Explorer instalada en el móvil
+(1.1.0 o posterior), el mismo de la app: pantalla virtual, sin tocar la pantalla física,
+con sus reglas de seguridad y los campos de texto y contraseñas tapados. El motor no se
+empuja: corre desde la app instalada. Solo se instala algo si pasas un APK a `--inspect`,
+como antes, y `replay_capture.py --apk` empuja la compilación que le indiques. Cada sesión
+trabaja en `/data/local/tmp/apk-explorer-pc/` y se borra de ahí cuando el ZIP llega al PC.
+Si el móvil no tiene esa versión, `--inspect` usa el explorador antiguo del
+PC, que toca la pantalla física, y lo avisa por `stderr`; `--legacy-engine` lo fuerza.
+El manifiesto dice cuál se usó en `engine`: `native` o `legacy`.
+
+## Auditoría antes/después
+
+Usa una referencia exportada por la app Android o por `export` del servidor MCP.
+El agente puede repetirla sin operar su interfaz ni instalar nada (ADB autorizado y serial explícito):
 
 ```powershell
 python pc/replay_capture.py antes.zip --serial SERIAL --out despues.zip --adb RUTA_ADB
 python pc/visual_audit.py antes.zip despues.zip --out auditoria-nueva
 ```
 
-`replay_capture.py` usa por defecto la APK compilada en `android/app/build/outputs/`;
-`--apk` permite especificar otra. Ejecuta su motor en una pantalla virtual y retira
-los ficheros temporales. Devuelve JSON con estado y evidencia; salida 2 si el replay
-no terminó. No sustituye una app instalada, ni actúa sobre la pantalla física.
+`replay_capture.py` ejecuta el motor de la app instalada en una pantalla virtual;
+`--apk` empuja otra compilación del motor (por ejemplo
+`android/app/build/outputs/apk/debug/app-debug.apk`) y la retira al acabar. Devuelve
+JSON con estado y evidencia; salida 2 si el replay no terminó. No actúa sobre la pantalla física.
 
 `visual_audit.py` requiere Pillow y una carpeta de salida nueva. Empareja por prefijo
 de recorrido, no por posición ni parecido visual. Produce `comparison.json`,
@@ -78,6 +94,16 @@ Si hay varios APK, usar `--asset nombre.apk`. `--repo propietario/repo` permite 
 el repositorio. `--source-map --ref rama` añade candidatos del código, sin ejecutarlo.
 
 ## Contrato de salida
+
+Con el motor nativo, `stdout` es un único objeto JSON (`manifest.json` en la carpeta de salida):
+`screens` con la imagen, su `ui_tree`, título, sección y camino; `coverage` con capturas,
+acciones, acciones pendientes y motivo de parada; `status` del motor (`finished_partial`,
+`finished_complete`, `external_boundary`, `stopped` o `error`). Junto a las capturas quedan
+`agent.json`, `REPORT.md`, `AUDIT.md`, `route.json` y `session.zip`, el mismo ZIP que exporta
+la app. Salida 0 con capturas, 2 sin ninguna y 1 ante error. `--max-states` limita las
+capturas (hasta 40); el motor se para a los 8 minutos o a las 160 acciones.
+
+Con el motor antiguo:
 
 - `stdout`: un único objeto JSON. El progreso sale por `stderr`.
 - `overviews`: láminas JPG, hasta 9 capturas numeradas por lámina; abrirlas con el visor de imágenes.

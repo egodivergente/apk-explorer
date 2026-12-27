@@ -48,6 +48,8 @@ public final class Engine implements Runnable {
     static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
     static final long DISK_LIMIT=60L*1024*1024;
     static final String ROOT="/data/local/tmp/apk-explorer";
+    /** Working folders of one-shot runs started from a computer with {@link #main}. */
+    static final String PC_ROOT="/data/local/tmp/apk-explorer-pc";
     /** Internal markers, never shown as they are. */
     private static final String NO_WINDOWS="\u0000no-windows", ON_TOP="\u0000on-top:";
     private static final String REFUSED_ES="No capturada: ", REFUSED_EN="Not captured: ";
@@ -75,6 +77,7 @@ public final class Engine implements Runnable {
     private final List<JSONObject> replayStates=new ArrayList<>();
     private UiAutomation ui;
     private VirtualDisplay display;
+    private android.os.PowerManager.WakeLock awake;
     private HandlerThread thread;
     private ImageReader reader;
     private int displayId=-1;
@@ -82,6 +85,8 @@ public final class Engine implements Runnable {
     private double settleTotal, settleMax; private int settleCount;
     private String component="", resultReason="";
     private final Map<String,byte[]> replayFiles=new LinkedHashMap<>();
+    /** Held from the start of run() until just before running turns false, so a new session never sees a stale holder. */
+    private EngineLock lock;
 
     private static final class Obs {
         List<UiNode> nodes=new ArrayList<>(), top=new ArrayList<>();
@@ -123,6 +128,12 @@ public final class Engine implements Runnable {
     }
 
     public String mode(){return observe?"observe":replay!=null?"replay":"explore";}
+    String id(){return sessionId;}
+    String packageName(){return pkg;}
+    int limit(){return limit;}
+    File sessionFolder(){return dir;}
+    /** Agent sessions keep a folder of their own, outside the app's, so neither side moves or deletes the other's files. Before run() only. */
+    Engine inFolder(File folder){dir=folder;return this;}
     /** Machine-readable status for the UI (see AuditReport.statusJson). */
     public JSONObject statusData(){
         boolean live=running;
@@ -223,6 +234,27 @@ public final class Engine implements Runnable {
     private static VirtualDisplay createTrustedDisplay(DisplayManager dm, android.view.Surface surface, int flags) {
         return dm.createVirtualDisplay("APK Explorer", W, H, 320, surface, flags);
     }
+    /**
+     * The virtual display has its own power group. With the phone screen off that group falls asleep a few seconds after
+     * it is created and the app's windows vanish from it, so a screen wake lock bound to this display alone keeps it on
+     * while the run lasts. The phone screen is left as it is. Null when Android does not offer it; the run still works
+     * with the screen on.
+     */
+    @SuppressWarnings("deprecation")
+    private static android.os.PowerManager.WakeLock keepAwake(Context c,int displayId){
+        try{
+            android.os.PowerManager pm=c.getSystemService(android.os.PowerManager.class);
+            java.lang.reflect.Method m=android.os.PowerManager.class.getMethod("newWakeLock",int.class,String.class,int.class);
+            int level=android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK|android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP;
+            android.os.PowerManager.WakeLock w=(android.os.PowerManager.WakeLock)m.invoke(pm,level,"apkexplorer:virtual-display",displayId);
+            w.setReferenceCounted(false);
+            w.acquire(SESSION_MS+60000L);
+            return w;
+        }catch(Throwable e){
+            System.err.println(Txt.t("La pantalla virtual no se puede mantener encendida: ","The virtual display cannot be kept on: ")+e);
+            return null;
+        }
+    }
     private void open() throws Exception {
         Context shellContext=context.createPackageContext("com.android.shell",Context.CONTEXT_IGNORE_SECURITY);
         thread=new HandlerThread("explorer-display");thread.start();
@@ -234,6 +266,7 @@ public final class Engine implements Runnable {
         int flags=1|2|8|(1<<6)|(1<<8)|(1<<10)|(1<<11)|(1<<12)|(1<<13)|(1<<14)|(1<<15);
         display=createTrustedDisplay(shellContext.getSystemService(DisplayManager.class),reader.getSurface(),flags);
         if(display==null || (displayId=display.getDisplay().getDisplayId())<=0) throw new IOException(Txt.t("No se pudo crear una pantalla virtual","A virtual display could not be created"));
+        awake=keepAwake(shellContext,displayId);
         IBinder binder=(IBinder)Class.forName("android.os.ServiceManager").getMethod("getService",String.class).invoke(null,"window");
         Object wm=Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface",IBinder.class).invoke(null,binder);
         Class.forName("android.view.IWindowManager").getMethod("setDisplayImePolicy",int.class,int.class).invoke(wm,displayId,0);
@@ -249,7 +282,7 @@ public final class Engine implements Runnable {
         String activity=shell("cmd","package","resolve-activity","--brief","--user","0",pkg);
         component=Arrays.stream(activity.split("\\R")).filter(s->s.matches("[\\w.]+/[\\w.$]+" )).findFirst().orElseThrow(()->new IOException(Txt.t("App sin actividad de inicio","This app has no launcher screen")));
         launch(true);
-        report.put("display_id",displayId).put("ime_policy","local").put("force_stop",false);
+        report.put("display_id",displayId).put("ime_policy","local").put("force_stop",false).put("display_kept_awake",awake!=null);
     }
     /** Starts the launcher activity on the virtual display. Fresh = new task (no force stop, no data cleared). */
     private void launch(boolean fresh) throws Exception {
@@ -278,13 +311,22 @@ public final class Engine implements Runnable {
         if(observe) throw new IllegalStateException(Txt.t("La observación no actúa sobre la app","Observing never acts on the app"));
         if(displayId<=0 || display==null || !display.getDisplay().isValid()) throw new IOException(Txt.t("Pantalla virtual no disponible","The virtual display is not available"));
         List<AccessibilityWindowInfo> physical=ui.getWindowsOnAllDisplays().get(0);
-        if(physical==null) throw new IOException(Txt.t("No se pudo comprobar la pantalla principal","The main display could not be checked"));
+        if(physical==null){
+            // With the screen off Android lists no windows on it: nobody can be using the app there.
+            android.view.Display main=context.getSystemService(DisplayManager.class).getDisplay(0);
+            if(main!=null && mainScreenDark(main.getState()))return;
+            throw new IOException(Txt.t("No se pudo comprobar la pantalla principal","The main display could not be checked"));
+        }
         for(AccessibilityWindowInfo w:physical){
             // A floating bubble or edge handle of the audited app is not the app being used.
             if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
             AccessibilityNodeInfo root=w.getRoot();
             if(root!=null && pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName())) throw new IOException(appName(pkg)+Txt.t(" está abierta en tu pantalla principal. Cambia a otra app y vuelve a probar."," is open on your main screen. Switch to another app and try again."));
         }
+    }
+    /** The main screen is off or dozing (always-on clock at most), so no app on it is in use. */
+    static boolean mainScreenDark(int state){
+        return state==android.view.Display.STATE_OFF||state==android.view.Display.STATE_DOZE||state==android.view.Display.STATE_DOZE_SUSPEND;
     }
     /** A hung shell command must not abort the audit: report it and let the caller recover. */
     private boolean tryBack(){try{back();return true;}catch(Exception e){return false;}}
@@ -541,7 +583,10 @@ public final class Engine implements Runnable {
     private void write(String name,byte[] bytes)throws IOException{
         File f=new File(dir,name);File parent=f.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+parent);
         if(diskBytes+bytes.length>DISK_LIMIT)throw new DiskFull();
-        try(FileOutputStream out=new FileOutputStream(f)){out.write(bytes);}
+        // Readers (an agent asking for a capture while the session runs) never see half a file.
+        File tmp=new File(dir,name+".tmp");
+        try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);}
+        if(!tmp.renameTo(f)){tmp.delete();throw new IOException(Txt.t("No se pudo guardar ","Could not save ")+name);}
         diskBytes+=bytes.length;
     }
     private void capture(Obs o,ExplorationModel.Screen s)throws Exception{
@@ -592,6 +637,28 @@ public final class Engine implements Runnable {
 
     // ---------- exploration ----------
     public void run() {
+        try{
+            lock=EngineLock.tryAcquire(new File(EngineLock.PATH));
+        }catch(Exception e){
+            // Without the lock two sessions could drive the phone at once: refuse rather than guess.
+            refuse(Txt.t("No se puede usar el cerrojo de sesiones ("+human(e)+"). Borra "+EngineLock.PATH+" por ADB y vuelve a intentarlo.",
+                "The session lock cannot be used ("+human(e)+"). Delete "+EngineLock.PATH+" over ADB and try again."),false);
+            return;
+        }
+        if(lock==null){refuse(Txt.t("Ya hay otra sesión de APK Explorer en marcha en este móvil, en la app o en un agente.","Another APK Explorer session is already running on this phone, in the app or in an agent."),true);return;}
+        runLocked();
+    }
+    /** The session cannot own the engine: nothing on disk is touched and nothing is opened. */
+    private void refuse(String why,boolean busy){
+        try{report.put("package",pkg).put("mode",mode()).put("session_id",sessionId).put("schema",2).put("status","error").put("error",why).put("busy",busy).put("refused",true);}catch(JSONException ignored){}
+        resultReason=why;status=why;
+        failPendingCapture(refused(why));
+        running=false;state="error";
+    }
+    boolean refusedAsBusy(){return report.optBoolean("busy");}
+    /** Refused before it started (busy or no lock): it has no folder and must not clean up anyone else's. */
+    boolean refusedAtStart(){return report.optBoolean("refused");}
+    private void runLocked() {
         String result="finished_partial";
         startedAt=System.currentTimeMillis();
         try {
@@ -615,8 +682,10 @@ public final class Engine implements Runnable {
             result=observe?runObserve():replay!=null?runReplay():runExplore();
         } catch(Throwable e){result="error";Throwable cause=e;while(cause instanceof java.lang.reflect.InvocationTargetException&&cause.getCause()!=null)cause=cause.getCause();try{report.put("error",human(cause)).put("error_detail",cause.toString());}catch(Exception ignored){} }
         finally {
+          try{
             try{if(ui!=null)UiAutomation.class.getMethod("disconnect").invoke(ui);}catch(Exception ignored){}
             // Observe mode never owns a display, so it never releases one.
+            try{if(awake!=null&&awake.isHeld())awake.release();}catch(Exception ignored){}
             try{if(display!=null){display.release();report.put("display_released",true);}}catch(Exception e){result="error";try{report.put("cleanup_error",Txt.t("no se pudo cerrar la pantalla virtual","the virtual display could not be closed")).put("error_detail",e.toString());}catch(Exception ignored){}}
             if(reader!=null)reader.close();if(thread!=null)thread.quitSafely();
             try{
@@ -629,8 +698,12 @@ public final class Engine implements Runnable {
             failPendingCapture(refused(Txt.t("la observación terminó","observing has ended")));
             shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?0:replay!=null?route.length():model.actionsDone;
             status=finalStatus(result);
+          }finally{
+            // Whatever failed above, the next session (in the app or an agent) must not find the engine taken.
+            if(lock!=null){lock.close();lock=null;}
             running=false;
             state=result.equals("error")?"error":"finished";
+          }
         }
     }
     private String finalStatus(String result){
@@ -977,6 +1050,19 @@ public final class Engine implements Runnable {
         addDir(z,dir,"");
         z.finish();z.flush();
     }
+    /**
+     * Writes the generated reports (agent.json, route.json, REPORT.md…) next to the captures, so the session can be read and
+     * exported later without this engine. Only once the session has ended: the model belongs to the engine thread until then.
+     */
+    void writeReports()throws Exception{
+        if(running)throw new IllegalStateException(Txt.t("La sesión sigue en marcha","The session is still running"));
+        if(!dir.isDirectory())return;
+        for(Map.Entry<String,byte[]> e:generated().entrySet()){
+            File f=new File(dir,e.getKey()),tmp=new File(dir,e.getKey()+".tmp");
+            try(FileOutputStream out=new FileOutputStream(tmp)){out.write(e.getValue());}
+            if(!tmp.renameTo(f))throw new IOException(Txt.t("No se pudo guardar ","Could not save ")+e.getKey());
+        }
+    }
     public byte[] zip()throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         writeZip(out);
@@ -992,7 +1078,20 @@ public final class Engine implements Runnable {
         }
     }
 
-    /** Explicit shell QA entrypoint; not an exported Android component. Same safety policy as the app. */
+    /** Removes this run's working folder and those left by older runs that never finished (a later one may be running). */
+    private static void cleanPcRoot(File root,Engine e){
+        try{
+            for(JSONObject s:AgentSessions.list(root)){
+                String id=s.getString("session_id");
+                if(id.equals(e.id())||AgentSessions.started(new File(root,id))<AgentSessions.started(e.sessionFolder()))AgentSessions.delete(new File(root,id));
+            }
+            if(!root.delete()&&root.isDirectory())System.err.println(Txt.t("Queda otra sesión del PC en ","Another PC session is left in ")+root);
+        }catch(Exception ex){ex.printStackTrace();}
+    }
+    /**
+     * Explicit shell QA entrypoint; not an exported Android component. Same safety policy as the app. Agents should use
+     * {@link Mcp} instead. A new session works in {@link #PC_ROOT}, never in the app's folder or the agents'.
+     */
     public static void main(String[] args)throws Exception {
         Looper.prepareMainLooper();
         Object activityThread=Class.forName("android.app.ActivityThread").getMethod("systemMain").invoke(null);
@@ -1001,7 +1100,15 @@ public final class Engine implements Runnable {
         if(args.length>3&&args[3].equals("resume"))e=new Engine(ctx,args[0],Integer.parseInt(args[1]),true);
         else if(args.length>3)e=new Engine(ctx,args[0],Integer.parseInt(args[1]),new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[3])),StandardCharsets.UTF_8));
         else e=new Engine(ctx,args[0],Integer.parseInt(args[1]));
-        new Thread(()->{e.run();try(OutputStream out=new FileOutputStream(args[2])){e.writeZip(out);System.out.println(e.status);}catch(Exception ex){ex.printStackTrace();}System.exit(e.report.optString("status").equals("error")?1:0);}).start();
+        // One-shot runs from a computer (explorer.py --inspect, replay_capture.py): the archive is what they keep, so the
+        // working folder is apart from the app's and the agents' and goes away once the archive is written.
+        File pcRoot=new File(PC_ROOT);
+        if(!e.resume)e.inFolder(new File(pcRoot,e.id()));
+        new Thread(()->{e.run();
+            boolean saved=false;
+            try(OutputStream out=new FileOutputStream(args[2])){e.writeZip(out);saved=true;System.out.println(e.status);}catch(Exception ex){ex.printStackTrace();}
+            if(!e.resume&&!e.refusedAtStart()&&saved)cleanPcRoot(pcRoot,e);
+            System.exit(e.report.optString("status").equals("error")?1:0);}).start();
         Looper.loop();
     }
 }

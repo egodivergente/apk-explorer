@@ -22,6 +22,17 @@ public class ObserveContractTest {
         assertEquals("la app objetivo no está activa", ActionPolicy.observeBlock(Collections.singletonList(app(PKG, 2, false)), PKG));
     }
 
+    @Test public void aDarkMainScreenIsNotInUse() {
+        // With the phone screen off Android lists no windows there; exploring the virtual display must go on.
+        assertTrue(Engine.mainScreenDark(android.view.Display.STATE_OFF));
+        assertTrue(Engine.mainScreenDark(android.view.Display.STATE_DOZE));
+        assertTrue(Engine.mainScreenDark(android.view.Display.STATE_DOZE_SUSPEND));
+        assertFalse(Engine.mainScreenDark(android.view.Display.STATE_ON));
+        assertFalse(Engine.mainScreenDark(android.view.Display.STATE_ON_SUSPEND));
+        assertFalse(Engine.mainScreenDark(android.view.Display.STATE_VR));
+        assertFalse(Engine.mainScreenDark(android.view.Display.STATE_UNKNOWN));
+    }
+
     @Test public void foreignWindowsAboveTheAppAreMasked() {
         List<int[]> masks = ActionPolicy.foreignOverlays(Arrays.asList(app("com.launcher", 1, false), app(PKG, 2, true), system("com.android.systemui", 9, 0, 120)), PKG);
         assertEquals(1, masks.size());

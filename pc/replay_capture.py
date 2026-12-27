@@ -1,7 +1,9 @@
 """Replay a native Explorer reference on an explicitly selected Android device.
 
-No installation, force-stop or physical-screen input. Requires ADB and the
-Explorer APK built from android/. Captures run on the virtual display.
+No installation, force-stop or physical-screen input. Requires ADB and APK
+Explorer 1.1.0 or later installed on the phone: the engine runs from it. --apk
+runs another build of the engine instead (pushed, used and removed). Captures
+run on the virtual display.
 """
 import argparse
 import json
@@ -12,8 +14,23 @@ import tempfile
 import uuid
 import zipfile
 
+import native_engine
+
+
+def with_capture_steps(route, raw, report):
+    """The route to push: with the steps at which the reference kept a screen, as the app does, so that
+    the replay keeps the same screens. Without that list the engine keeps one after every step."""
+    states = report.get("states") if isinstance(report, dict) else None
+    last = len(route["steps"])
+    kept = sorted({s["route_step"] for s in states or [] if isinstance(s, dict)
+                   and type(s.get("route_step")) is int and 0 <= s["route_step"] <= last})
+    if not kept:
+        return raw
+    return json.dumps({**route, "capture_steps": kept}, ensure_ascii=False).encode("utf-8")
+
 
 def replay(reference, output, apk, adb, serial):
+    """Replays the route of `reference` into the new ZIP `output`. `apk` None runs the engine of the installed app."""
     if output.exists():
         raise ValueError("Output already exists; choose a new ZIP")
     with zipfile.ZipFile(reference) as z:
@@ -45,6 +62,7 @@ def replay(reference, output, apk, adb, serial):
                 or ("route_total_steps" in report and (type(report["route_total_steps"]) is not int or report["route_total_steps"] != len(route["steps"])))
                 or (reported_route is not None and reported_route != route)):
             raise ValueError("Evidence report indicates an incomplete or inconsistent route")
+    plan_bytes = with_capture_steps(route, raw, report)
     prefix = "/data/local/tmp/apk-explorer-" + uuid.uuid4().hex
 
     def run(*args, timeout=30, check=True):
@@ -52,15 +70,17 @@ def replay(reference, output, apk, adb, serial):
                               capture_output=True, text=True, timeout=timeout)
 
     model = run("shell", "getprop", "ro.product.model").stdout.strip()
+    engine = None if apk else native_engine.require(lambda line: run("shell", line, check=False).stdout)["apk"]
     with tempfile.TemporaryDirectory() as temporary:
         plan = Path(temporary) / "route.json"
-        plan.write_bytes(raw)
+        plan.write_bytes(plan_bytes)
         try:
-            run("push", str(apk), prefix + ".apk", timeout=90)
+            if engine is None:
+                run("push", str(apk), prefix + ".apk", timeout=90)
+                engine = prefix + ".apk"
             run("push", str(plan), prefix + ".json")
-            result = run("shell", f"CLASSPATH={prefix}.apk", "app_process", "/",
-                         "com.egodivergente.apkexplorer.Engine", package, "20", prefix + ".zip",
-                         prefix + ".json", timeout=240, check=False)
+            result = run("shell", native_engine.command(engine, "Engine", [package, "20", prefix + ".zip", prefix + ".json"]),
+                         timeout=native_engine.SESSION_TIMEOUT, check=False)
             output.parent.mkdir(parents=True, exist_ok=True)
             run("pull", prefix + ".zip", str(output), timeout=60)
             with zipfile.ZipFile(output) as z:
@@ -78,7 +98,7 @@ def main():
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--serial", required=True)
     p.add_argument("--adb", default="adb", type=Path)
-    p.add_argument("--apk", type=Path, default=Path(__file__).parent / "android/app/build/outputs/apk/debug/app-debug.apk")
+    p.add_argument("--apk", type=Path, help="Engine build to push instead of the installed app (e.g. android/app/build/outputs/apk/debug/app-debug.apk)")
     args = p.parse_args()
     result = replay(args.reference, args.out, args.apk, args.adb, args.serial)
     print(json.dumps(result, ensure_ascii=False))

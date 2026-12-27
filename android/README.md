@@ -20,6 +20,7 @@ La app Android de [APK Explorer](../README.md): captura las pantallas de tus app
 - No llega a todo. Los juegos, los lienzos propios, los gestos especiales y lo que depende de un servidor pueden quedar fuera.
 - Antes de guardar tapa de negro los campos de texto, las contraseñas y las ventanas de otras apps. **El resto de lo que se ve no se oculta**: revisa las imágenes antes de compartirlas.
 - Mientras hay una sesión en marcha, el motor trabaja en `/data/local/tmp/apk-explorer/`, una carpeta a la que llegan ADB y Shizuku. La última sesión se queda ahí para poder recuperarla y se elimina al borrarla en la app, o en cuanto se vuelva a conectar Shizuku.
+- Los agentes de IA pueden usar el mismo motor por ADB o Termux ([MCP.md](../MCP.md)). Sus sesiones van en `/data/local/tmp/apk-explorer-agent/`, aparte de las tuyas, y nunca hay dos recorridos a la vez: si uno está en marcha, el otro recibe un aviso.
 - La app no tiene permiso de Internet y queda fuera de las copias de seguridad y de la transferencia a otro móvil.
 
 ## Compilar
