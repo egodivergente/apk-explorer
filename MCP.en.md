@@ -6,7 +6,7 @@ The server runs **on the phone, inside the installed app**, with the same engine
 
 ## What you need
 
-- **APK Explorer 1.1.0 or later** installed ([download](https://github.com/egodivergente/apk-explorer/releases/latest)).
+- **APK Explorer 1.1.0 or later** installed, on Android 14 or later ([download](https://github.com/egodivergente/apk-explorer/releases/latest)).
 - **From a computer:** ADB with USB or wireless debugging authorized. For the launcher, Python 3.8 or later, nothing else. Shizuku is not needed.
 - **On the phone itself:** [Termux](https://termux.dev) and Shizuku's `rish`, for agents that run in Termux.
 

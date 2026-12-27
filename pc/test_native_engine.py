@@ -49,6 +49,14 @@ class InstalledTests(unittest.TestCase):
             n.require(shell_with("package:" + APK, "versionCode=10 versionName=1.0.1"))
         self.assertEqual(n.require(shell_with("package:" + APK, "versionCode=11 versionName=1.1.0"))["apk"], APK)
 
+    def test_require_says_when_android_is_too_old(self):
+        props = {"getprop ro.build.version.sdk": "29\n", "getprop ro.build.version.release": "10\n"}
+        with self.assertRaisesRegex(n.NotInstalled, r"Android 10 \(API 29\) y APK Explorer necesita Android 14"):
+            n.require(lambda line: props.get(line, ""))
+        props["getprop ro.build.version.sdk"] = "34\n"
+        with self.assertRaisesRegex(n.NotInstalled, "no está instalada"):
+            n.require(lambda line: props.get(line, ""))
+
     def test_detect_never_raises(self):
         class Old:
             def shell(self, *args):

@@ -14,6 +14,8 @@ import zipfile
 
 PACKAGE = "com.egodivergente.apkexplorer"
 MIN_VERSION_CODE = 11
+#: The app's minSdk: Android 14.
+MIN_SDK = 34
 #: The engine stops itself at 8 minutes; this leaves time to write and send the archive.
 SESSION_TIMEOUT = 10 * 60
 MAX_SCREENS = 40
@@ -47,6 +49,11 @@ def require(shell):
     """The installed app when it can run the engine for the computer; otherwise a reason a person can act on."""
     app = installed(shell)
     if app is None:
+        sdk = re.fullmatch(r"\s*(\d+)\s*", shell("getprop ro.build.version.sdk") or "")
+        if sdk and int(sdk[1]) < MIN_SDK:
+            release = (shell("getprop ro.build.version.release") or "").strip() or "?"
+            raise NotInstalled(f"Este móvil tiene Android {release} (API {sdk[1]}) y APK Explorer necesita Android 14 "
+                               "o posterior: no se puede instalar en él.")
         raise NotInstalled("APK Explorer no está instalada en el móvil. Instálala desde "
                            "https://github.com/egodivergente/apk-explorer/releases (1.1.0 o posterior).")
     if app["version_code"] < MIN_VERSION_CODE:

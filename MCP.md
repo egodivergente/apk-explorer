@@ -6,7 +6,7 @@ El servidor corre **en el móvil, dentro de la app instalada**, con el mismo mot
 
 ## Qué necesitas
 
-- **APK Explorer 1.1.0 o posterior** instalada ([descargar](https://github.com/egodivergente/apk-explorer/releases/latest)).
+- **APK Explorer 1.1.0 o posterior** instalada, en Android 14 o posterior ([descargar](https://github.com/egodivergente/apk-explorer/releases/latest)).
 - **Desde el ordenador:** ADB con la depuración USB o inalámbrica autorizada. Para el lanzador, Python 3.8 o posterior, sin más dependencias. No hace falta Shizuku.
 - **Desde el propio móvil:** [Termux](https://termux.dev) y `rish` de [Shizuku](https://shizuku.rikka.app/), para agentes que corren en Termux.
 
