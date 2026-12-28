@@ -18,7 +18,7 @@
 - **Candidatos** (`Candidate`): clasifica pestañas / navegación / elementos de lista repetidos; omite campos de texto, interruptores, casillas sueltas, capas de fondo, mensajes y sugerencias en pantallas de chat. Todo lo omitido queda en el informe con su motivo.
 - **Política ampliada** (`ActionPolicy`): ver `PolicyRegressionTest` con etiquetas reales.
 - **Capturas solo con información nueva**, `screens/<sección>/NNN-<título>.png` + `.xml`, escritas a disco en cada paso.
-- **Informe**: `REPORT.md` (explorado, omitido, errores, rutas), `index.html` por secciones, `exploration.json`, `agent.json` (schema 2 compatible con `visual_audit.py`) y `route.json`.
+- **Informe**: `REPORT.md` (explorado, omitido, errores, rutas), `index.html` por secciones, `exploration.json`, `agent.json` (schema 2 compatible con `visual_audit.py`), `route.json` e `interactions.json` (qué se hizo y qué se vio después; ver `AGENT_USAGE.md`).
 - **Reanudar**: `session.json` en `/data/local/tmp/apk-explorer/<paquete>/session` tras cada paso. En la app aparece «Reanudar auditoría»; por shell: `... Engine <pkg> <n> <zip> resume`. Nunca se borra una sesión: la anterior se mueve a `session-<epoch>`.
 - **Salvaguarda**: si la app auditada está en la pantalla principal, el motor se niega a ejecutar.
 

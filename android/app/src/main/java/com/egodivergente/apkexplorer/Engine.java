@@ -18,6 +18,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Xml;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.*;
@@ -38,7 +39,8 @@ import org.xmlpull.v1.XmlSerializer;
  *
  * Observe mode never creates a display and never acts: it watches the physical display and only
  * captures the audited app's windows when the person asks for it. The one exception to never acting is a long capture, asked
- * for as such: it drags the content of that app upwards, and nothing else.
+ * for as such: it drags the content of that app upwards, and nothing else. What the person does in the app is only learnt
+ * from the events that app reports to this same connection; no touch is ever intercepted.
  */
 public final class Engine implements Runnable {
     public volatile boolean running=true, stop=false;
@@ -95,6 +97,15 @@ public final class Engine implements Runnable {
     private long diskBytes, startedAt, elapsedBefore;
     private double settleTotal, settleMax; private int settleCount;
     private String component="", resultReason="";
+    /** What was done in the app and what was seen next (interactions.json). */
+    private InteractionLog log=new InteractionLog(false);
+    /** Held while looking at the app and during a whole capture, so neither spoils the other. */
+    private final Object lookLock=new Object(), looksWake=new Object();
+    private Thread looks;
+    private volatile boolean looksOver;
+    /** Events received whose control is still being read. */
+    private int arriving;
+    private volatile long watchedAt=Long.MIN_VALUE/2;
     private final Map<String,byte[]> replayFiles=new LinkedHashMap<>();
     /** Held from the start of run() until just before running turns false, so a new session never sees a stale holder. */
     private EngineLock lock;
@@ -106,6 +117,8 @@ public final class Engine implements Runnable {
         List<ActionPolicy.Win> wins=new ArrayList<>();
         ScreenSignature sig; int[] thumb; long[] hash; Bitmap bitmap; String xml="", foreignPkg="", title="", section="", block="";
         boolean owned,looseTitle; int windows, w=W, h=H; String heading=""; StabilityTracker.Verdict verdict;
+        /** When it was looked at, what its text fields hold (only to leave it out of the log) and how the log sees it. */
+        long from,at; final List<String> typed=new ArrayList<>(); InteractionLook look;
     }
     /** The session reached DISK_LIMIT: nothing else can be captured. */
     private static final class DiskFull extends IOException {
@@ -120,7 +133,7 @@ public final class Engine implements Runnable {
         boolean scroll; volatile boolean end; Clip clip;
     }
     /** A video on its way into the session. */
-    private static final class Clip { File poster, video; long ms; int w, h; String ended=""; }
+    private static final class Clip { File poster, video; long ms, end; int w, h; String ended=""; }
 
     public Engine(Context ctx,String packageName,int max){this(ctx,packageName,max,false);}
     public Engine(Context ctx,String packageName,int max,boolean resumeSession){
@@ -330,7 +343,9 @@ public final class Engine implements Runnable {
         UiAutomation.class.getMethod("connect",int.class).invoke(ui,1);
         AccessibilityServiceInfo info=ui.getServiceInfo();
         info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS|AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        info.eventTypes=EVENTS;
         ui.setServiceInfo(info);
+        watchInteractions();
         report.put("display_id",0).put("display_created",false).put("force_stop",false).put("app_launched",false).put("inputs_sent",0);
     }
     private void guard() throws Exception {
@@ -458,23 +473,28 @@ public final class Engine implements Runnable {
         u.progress=u.cls.contains("ProgressBar");u.inClickable=inClickable;
         if(u.clickable){u.label=label(n,0);scanState(n,u,0,true);}
         if(u.scrollable)u.sideways=sideways(n,u.cls);
+        if((u.editable||u.password)&&n.getText()!=null&&!n.isShowingHintText())o.typed.add(n.getText().toString());
+        if(x!=null)element(x,n,u,r,windowRank);
+        o.nodes.add(u);
+        if(windowRank==0){o.top.add(u);o.topLive.add(n);}
+        for(int i=0;i<n.getChildCount();i++)walk(x,n.getChild(i),o,depth+1,windowRank,inClickable||u.clickable);
+        if(x!=null)x.endTag("","node");
+    }
+    private static void element(XmlSerializer x,AccessibilityNodeInfo n,UiNode u,Rect r,int windowRank)throws Exception{
         x.startTag("","node");
         attr(x,"text",u.text);attr(x,"content-desc",u.desc);attr(x,"package",n.getPackageName());
         attr(x,"class",u.cls);attr(x,"resource-id",u.resId);
         attr(x,"clickable",u.clickable);attr(x,"scrollable",u.scrollable);attr(x,"selected",u.selected);attr(x,"checked",u.checked);
         attr(x,"enabled",u.enabled);attr(x,"checkable",u.checkable);attr(x,"window",windowRank);
         attr(x,"bounds",r.toShortString());
-        o.nodes.add(u);
-        if(windowRank==0){o.top.add(u);o.topLive.add(n);}
-        for(int i=0;i<n.getChildCount();i++)walk(x,n.getChild(i),o,depth+1,windowRank,inClickable||u.clickable);
-        x.endTag("","node");
     }
     /** One look at the display: hierarchy of the audited app only, masked screenshot, signature and perceptual hash. */
     private Obs snapshot() throws Exception {
+        long from=clock();
         ui.clearCache();
         if(!observe)guard();
         List<AccessibilityWindowInfo> windows=ui.getWindowsOnAllDisplays().get(displayId);
-        Obs o=new Obs();o.w=screenW;o.h=screenH;
+        Obs o=new Obs();o.w=screenW;o.h=screenH;o.from=from;o.at=clock();
         if(windows==null || windows.isEmpty()){o.owned=false;o.foreignPkg=NO_WINDOWS;o.block=Txt.t("no hay ventanas en pantalla","there are no windows on screen");return o;}
         List<AccessibilityWindowInfo> ordered=new ArrayList<>(windows);
         ordered.sort((a,b)->Integer.compare(b.getLayer(),a.getLayer()));
@@ -503,6 +523,7 @@ public final class Engine implements Runnable {
             if(!o.owned)return o;
         }else o.owned=o.windows>0&&o.foreignPkg.isEmpty();
         Bitmap shot=ui.takeScreenshot();if(shot==null)throw new IOException(Txt.t("Captura de pantalla no disponible","The screenshot is not available"));
+        o.at=clock();
         if(observe){
             // Something may have appeared between the window check and the screenshot: look again and drop the frame if anything moved.
             List<ActionPolicy.Win> after=currentWindows();
@@ -511,9 +532,7 @@ public final class Engine implements Runnable {
             }
         }
         o.bitmap=masked(framed(shot),o);
-        Bitmap small=Bitmap.createScaledBitmap(o.bitmap,64,128,true);
-        o.thumb=new int[64*128];small.getPixels(o.thumb,0,64,0,0,64,128);
-        if(small!=o.bitmap)small.recycle();
+        o.thumb=thumb(o.bitmap);
         o.hash=PerceptualHash.dhash(o.thumb,64,128);
         o.sig=ScreenSignature.of(o.nodes,Math.max(1,o.windows));
         o.cands=Candidate.extract(o.top,o.w,o.h);
@@ -521,6 +540,12 @@ public final class Engine implements Runnable {
         o.title=titleWithVariant(o);
         o.section=sectionOf(o);
         return o;
+    }
+    private static int[] thumb(Bitmap shot){
+        Bitmap small=Bitmap.createScaledBitmap(shot,64,128,true);
+        int[] out=new int[64*128];small.getPixels(out,0,64,0,0,64,128);
+        if(small!=shot)small.recycle();
+        return out;
     }
     /** "otra app está delante (com.android.chrome)" reads better as "(Chrome)". */
     private String named(String why,List<ActionPolicy.Win> wins){
@@ -593,6 +618,7 @@ public final class Engine implements Runnable {
             Obs n=snapshot();
             if(o!=null&&o.bitmap!=null&&o.bitmap!=n.bitmap)o.bitmap.recycle();
             o=n;
+            if(o.owned&&log.waiting())log.peek(lookOf(o));
             if(!o.owned){if(++foreign>=3||stop){o.verdict=null;break;}Thread.sleep(200);continue;}
             foreign=0;
             StabilityTracker.Verdict v=tracker.add(System.currentTimeMillis(),o.sig.structureKey,o.thumb,o.sig.loading);
@@ -649,12 +675,13 @@ public final class Engine implements Runnable {
         write(stem+".png",png.toByteArray());write(stem+".xml",o.xml.getBytes(StandardCharsets.UTF_8));
         model.markCaptured(s,stem+".png",stem+".xml");
         captureStep.put(s.id,route.length());
+        log.captured(lookOf(o),stem+".png",stem+".xml");
     }
     private void save(boolean complete){
         try{
             JSONObject o=new JSONObject().put("package",pkg).put("model",model.toJson()).put("route",route).put("complete",complete)
                 .put("elapsed_ms",elapsedBefore+System.currentTimeMillis()-startedAt).put("capture_step",new JSONObject(captureStep))
-                .put("component",component);
+                .put("component",component).put("interactions",log.saved(pkg));
             File tmp=new File(dir,"session.tmp");
             try(FileOutputStream out=new FileOutputStream(tmp)){out.write(o.toString().getBytes(StandardCharsets.UTF_8));}
             if(!tmp.renameTo(new File(dir,"session.json")))throw new IOException(Txt.t("no se pudo sustituir el archivo","the file could not be replaced"));
@@ -682,6 +709,7 @@ public final class Engine implements Runnable {
         JSONObject steps=o.optJSONObject("capture_step");
         if(steps!=null)for(Iterator<String> it=steps.keys();it.hasNext();){String k=it.next();captureStep.put(k,steps.getInt(k));}
         diskBytes=sizeOf(new File(dir,"screens"));
+        log.restore(o.optJSONObject("interactions"));
         report.put("resumed",true);
     }
     private static long sizeOf(File f){
@@ -715,6 +743,7 @@ public final class Engine implements Runnable {
     private void runLocked() {
         String result="finished_partial";
         startedAt=System.currentTimeMillis();
+        log=new InteractionLog(observe);
         try {
             report.put("package",pkg).put("coverage_complete",false).put("mode",mode())
                 .put("display_mode",observe?"physical_display_observation":"native_virtual_display")
@@ -731,6 +760,7 @@ public final class Engine implements Runnable {
             report.put("app_version",packageInfo.versionName).put("app_version_code",packageInfo.getLongVersionCode());
             if(replay==null&&resume)loadSession();else prepareFresh();
             if(observe)openObserve();else open();
+            log.size(screenW,screenH);
             report.getJSONObject("environment").put("width",screenW).put("height",screenH);
             if(!observe)report.getJSONObject("environment").put("render_density_dpi",frame.dpi);
             state="running";
@@ -738,6 +768,7 @@ public final class Engine implements Runnable {
         } catch(Throwable e){result="error";Throwable cause=e;while(cause instanceof java.lang.reflect.InvocationTargetException&&cause.getCause()!=null)cause=cause.getCause();try{report.put("error",human(cause)).put("error_detail",cause.toString());}catch(Exception ignored){} }
         finally {
           try{
+            endInteractions();
             try{if(ui!=null)UiAutomation.class.getMethod("disconnect").invoke(ui);}catch(Exception ignored){}
             // Observe mode never owns a display, so it never releases one.
             try{if(awake!=null&&awake.isHeld())awake.release();}catch(Exception ignored){}
@@ -771,13 +802,25 @@ public final class Engine implements Runnable {
      * A control of the audited app opened another one. Nothing is pressed there: the audited app is started again on top,
      * that control is not tried twice and it stays out of the route, so repeating the run does not leave the app either.
      */
-    private boolean returnFrom(String who){
+    private boolean returnFrom(String who,Obs obs){
         boolean opener=model.externalExit(appName(who));
         int last=route.length()-1;
         if(opener&&last>=0&&"click".equals(route.optJSONObject(last).optString("kind")))route.remove(last);
-        if(!tryLaunchFresh())return false;
+        if(!relaunch(obs))return false;
         route.put(restartStep());
         return true;
+    }
+    /** Starts the app again, as one more action of the engine. */
+    private boolean relaunch(Obs from){
+        long at=clock();
+        if(!tryLaunchFresh()){log.refused("reiniciar",null,lookOf(from),at);return false;}
+        log.act("reiniciar",null,lookOf(from),at);
+        return true;
+    }
+    /** What the last action of the engine led to. */
+    private void judge(Obs o){
+        String trouble=stop&&!settled(o)?"fin_sesion":!o.owned||o.verdict==null?"":o.verdict==StabilityTracker.Verdict.TIMEOUT_LOADING?"carga":o.verdict==StabilityTracker.Verdict.TIMEOUT_UNSTABLE?"sin_estabilizar":"";
+        log.result(lookOf(o),trouble);
     }
     private static JSONObject restartStep(){try{return new JSONObject().put("kind","restart");}catch(org.json.JSONException e){throw new IllegalStateException(e);}}
     private void stopAtForeign(String who){
@@ -793,11 +836,13 @@ public final class Engine implements Runnable {
         int actionsAtStart=model.actionsDone;
         Thread.sleep(1200);
         if(resume&&!model.screens.isEmpty()){
-            launch(true);Thread.sleep(800);
+            long at=clock();
+            launch(true);log.act("reiniciar",null,InteractionLook.away(at,at,false),at);Thread.sleep(800);
             ExplorationModel.Decision d=ExplorationModel.Decision.of(ExplorationModel.Decision.Type.RESTART,Txt.t("reanudar","resume"));
             model.performed(d);route.put(new JSONObject().put("kind","restart"));
         }
         Obs obs=settleApp(800);
+        judge(obs);
         int recoveries=0,exits=0;
         loop:
         while(!stop&&System.currentTimeMillis()<deadline){
@@ -807,16 +852,16 @@ public final class Engine implements Runnable {
                     String who=obs.foreignPkg;
                     // Another app before the first tap, or one that comes back every time, is not something a control did.
                     if(model.actionsDone==actionsAtStart||++exits>MAX_EXITS){result="external_boundary";stopAtForeign(who);break;}
-                    if(!returnFrom(who))break;
+                    if(!returnFrom(who,obs))break;
                     if(obs.bitmap!=null&&!obs.bitmap.isRecycled())obs.bitmap.recycle();
-                    obs=settleApp(1500);
+                    obs=settleApp(1500);judge(obs);
                     if(!obs.owned){result="external_boundary";stopAtForeign(who);break;}
                     continue;
                 }
                 if(++recoveries>8){result="external_boundary";resultReason=Txt.t("la app se cierra una y otra vez","the app keeps closing");break;}
                 model.externalExit(Txt.t("sin ventana","no window"));
-                if(!tryLaunchFresh())break;
-                route.put(new JSONObject().put("kind","restart"));obs=settleApp(1500);
+                if(!relaunch(obs))break;
+                route.put(new JSONObject().put("kind","restart"));obs=settleApp(1500);judge(obs);
                 if(!obs.owned){result="external_boundary";resultReason=Txt.t("no se pudo volver a la app","the app could not be reopened");break;}
                 continue;
             }
@@ -844,9 +889,11 @@ public final class Engine implements Runnable {
                     UiNode u=obs.top.get(d.cand.nodeIndex);
                     JSONObject selected=selectorOf(u);
                     model.performed(d);
-                    if(changed!=null){model.actionFailed(d,changed);Obs old=obs;obs=settle(100);if(old.bitmap!=null&&old.bitmap!=obs.bitmap&&!old.bitmap.isRecycled())old.bitmap.recycle();continue;}
+                    InteractionLook.Control c=InteractionLook.Control.of(u);long at=clock();
+                    if(changed!=null){log.refused("pulsar",c,lookOf(obs),at);model.actionFailed(d,changed);Obs old=obs;obs=settle(100);if(old.bitmap!=null&&old.bitmap!=obs.bitmap&&!old.bitmap.isRecycled())old.bitmap.recycle();continue;}
                     boolean ok=obs.topLive.get(d.cand.nodeIndex).performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                    if(!ok){model.actionFailed(d,Txt.t("el control rechazó la pulsación","the control refused the tap"));Obs old=obs;obs=settle(100);if(old.bitmap!=null&&old.bitmap!=obs.bitmap&&!old.bitmap.isRecycled())old.bitmap.recycle();continue;}
+                    if(!ok){log.refused("pulsar",c,lookOf(obs),at);model.actionFailed(d,Txt.t("el control rechazó la pulsación","the control refused the tap"));Obs old=obs;obs=settle(100);if(old.bitmap!=null&&old.bitmap!=obs.bitmap&&!old.bitmap.isRecycled())old.bitmap.recycle();continue;}
+                    log.act("pulsar",c,lookOf(obs),at);
                     route.put(selected);
                     break;}
                 case BACK:{
@@ -854,13 +901,16 @@ public final class Engine implements Runnable {
                     String foreign=foreignTop();
                     if(foreign!=null&&!foreign.equals(NO_WINDOWS)){obs.owned=false;obs.foreignPkg=foreign;continue;}
                     model.performed(d);route.put(new JSONObject().put("kind","back"));
-                    if(!tryBack()){model.error(Txt.t("«Atrás» no respondió; se reinicia la app","Back did not respond; the app is restarted"),"");if(!tryLaunchFresh())break loop;min=1500;}
+                    long at=clock();
+                    if(tryBack())log.act("atras",null,lookOf(obs),at);
+                    else{log.refused("atras",null,lookOf(obs),at);model.error(Txt.t("«Atrás» no respondió; se reinicia la app","Back did not respond; the app is restarted"),"");if(!relaunch(obs))break loop;min=1500;}
                     break;}
                 case RESTART:
-                    model.performed(d);route.put(new JSONObject().put("kind","restart"));if(!tryLaunchFresh())break loop;min=1500;break;
+                    model.performed(d);route.put(new JSONObject().put("kind","restart"));if(!relaunch(obs))break loop;min=1500;break;
                 default:break;
             }
             obs=d.type==ExplorationModel.Decision.Type.RESTART?settleApp(min):settleAfter(before,min);
+            judge(obs);
             if(before.bitmap!=null&&before.bitmap!=obs.bitmap&&!before.bitmap.isRecycled())before.bitmap.recycle();
         }
         if(stop)result="stopped";
@@ -894,7 +944,9 @@ public final class Engine implements Runnable {
             if(count>=last){result="replay_complete";break;}
             JSONObject step=steps.getJSONObject(count);
             guard();
-            String kind=step.getString("kind"),pressed="";
+            String kind=step.getString("kind"),pressed="",did=kind.equals("back")?"atras":kind.equals("restart")?"reiniciar":kind.equals("scroll")?"desplazar":"pulsar";
+            InteractionLook was=lookOf(obs);InteractionLook.Control control=null;
+            long at=clock();
             if(stop)break;
             if(kind.equals("back")){
                 String foreign=foreignTop();
@@ -920,13 +972,22 @@ public final class Engine implements Runnable {
                 }
                 String changed=revalidate(obs,index);
                 if(stop)break;
-                if(changed!=null)throw new IOException(brokenAt(count)+(changed.startsWith(ON_TOP)?inFront(changed.substring(ON_TOP.length())):changed));
+                control=InteractionLook.Control.of(obs.top.get(index));at=clock();
+                if(changed!=null){
+                    log.refused(did,control,was,at);
+                    throw new IOException(brokenAt(count)+(changed.startsWith(ON_TOP)?inFront(changed.substring(ON_TOP.length())):changed));
+                }
                 pressed=obs.top.get(index).label;
-                if(!obs.topLive.get(index).performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IOException(brokenAt(count)+Txt.t("el control rechazó la pulsación","the control refused the tap"));
+                if(!obs.topLive.get(index).performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                    log.refused(did,control,was,at);
+                    throw new IOException(brokenAt(count)+Txt.t("el control rechazó la pulsación","the control refused the tap"));
+                }
             }
+            log.act(did,control,was,at);
             route.put(step);count++;opener=pressed;
             Obs before=obs;
             obs=settleAfter(before,kind.equals("restart")?1500:300);
+            judge(obs);
             if(before.bitmap!=null&&before.bitmap!=obs.bitmap&&!before.bitmap.isRecycled())before.bitmap.recycle();
         }
         if(stop)result="stopped";
@@ -940,6 +1001,7 @@ public final class Engine implements Runnable {
         write(stem+".png",png.toByteArray());write(stem+".xml",obs.xml.getBytes(StandardCharsets.UTF_8));
         replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",step)
             .put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,opener)));
+        log.captured(lookOf(obs),stem+".png",stem+".xml");
         shownCaptures=replayStates.size();
     }
 
@@ -987,7 +1049,7 @@ public final class Engine implements Runnable {
             if(stop||r==null)break;
             state="running";status=Txt.t("Capturando…","Capturing…");
             String answer;boolean fatal=false;
-            try{answer=r.clip!=null?keepVideo(r):r.scroll?captureLong(r):captureOnRequest(r);}
+            try{synchronized(lookLock){answer=r.clip!=null?keepVideo(r):r.scroll?captureLong(r):captureOnRequest(r);}}
             catch(IOException e){answer=refused(human(e));model.error(answer,model.current);fatal=e instanceof DiskFull;if(fatal)resultReason=human(e);}
             if(isRefusal(answer))captureRejected++;
             lastCapture=answer;shownCaptures=model.capturedCount();
@@ -1008,6 +1070,7 @@ public final class Engine implements Runnable {
         Obs o=ready(r,why);
         if(o==null)return refused(why[0]);
         try{
+            seen(lookOf(o),settled(o));
             ExplorationModel.Screen s=model.manual(o.sig,o.hash,o.cands,o.title,o.looseTitle,o.heading,o.section);
             capture(o,s);
             describe(s,r,o,"shot");
@@ -1052,6 +1115,145 @@ public final class Engine implements Runnable {
     }
     private static void recycle(Obs o){if(o!=null&&o.bitmap!=null&&!o.bitmap.isRecycled())o.bitmap.recycle();}
 
+    // ---------- what the person does in the app ----------
+    /** Only what tells that something was pressed, scrolled or changed. Never the events of text being written. */
+    private static final int EVENTS=AccessibilityEvent.TYPE_VIEW_CLICKED|AccessibilityEvent.TYPE_VIEW_LONG_CLICKED|AccessibilityEvent.TYPE_VIEW_SELECTED|AccessibilityEvent.TYPE_VIEW_SCROLLED
+        |AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED|AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+    /** Pace of the looks while a video is recorded, and rest after one that failed. */
+    private static final long LOOK_RECORDING_MS=600, LOOK_AGAIN_MS=250, LOOK_FAILED_MS=1500;
+
+    /** Milliseconds of the session, those of the runs before this one included. */
+    private long clock(){return elapsedBefore+System.currentTimeMillis()-startedAt;}
+    private static boolean settled(Obs o){return o.verdict==StabilityTracker.Verdict.STABLE||o.verdict==StabilityTracker.Verdict.STABLE_ANIMATING;}
+    private boolean hasApp(List<ActionPolicy.Win> wins){for(ActionPolicy.Win w:wins)if(pkg.equals(w.pkg))return true;return false;}
+    /** One look as the interaction log keeps it. Of whatever is not the audited app it only says that the app is not in front. */
+    private InteractionLook lookOf(Obs o){
+        if(!o.owned)return InteractionLook.away(o.from,o.at,observe&&(o.wins.isEmpty()||hasApp(o.wins)));
+        if(o.look==null){
+            log.typed(o.typed);
+            List<int[]> masks=new ArrayList<>(ActionPolicy.privateRects(o.nodes));masks.addAll(ActionPolicy.foreignOverlays(o.wins,pkg));
+            o.look=InteractionLook.of(o.nodes,Math.max(1,o.windows),o.w,o.h,o.thumb,masks,o.heading,o.from,o.at);
+            for(ActionPolicy.Win w:o.wins)o.look.keyboard|=w.type==ActionPolicy.Win.INPUT_METHOD;
+        }
+        if(o.verdict!=null){o.look.settled=settled(o);o.look.animating=o.verdict==StabilityTracker.Verdict.STABLE_ANIMATING;}
+        return o.look;
+    }
+    /** Passes a look to the log, after the events that were already here when it was taken. */
+    private void seen(InteractionLook l,boolean sure){
+        synchronized(looksWake){
+            long until=System.currentTimeMillis()+1500;
+            try{while(arriving>0&&System.currentTimeMillis()<until)looksWake.wait(100);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        }
+        log.look(l,sure);
+    }
+    private void watchInteractions(){
+        ui.setOnAccessibilityEventListener(this::heard);
+        looks=new Thread(this::looks,"explorer-interactions");looks.setPriority(Thread.MIN_PRIORITY+1);looks.start();
+    }
+    private void endInteractions(){
+        looksOver=true;
+        try{if(observe&&ui!=null)ui.setOnAccessibilityEventListener(null);}catch(Exception ignored){}
+        synchronized(looksWake){looksWake.notifyAll();}
+        if(looks!=null)try{looks.join(3000);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        log.end(clock());
+    }
+    /** An event of the connection. Those of any other app are dropped here, without reading anything of them. */
+    private void heard(AccessibilityEvent e){
+        if(looksOver)return;
+        int type=e.getEventType();
+        boolean own=e.getPackageName()!=null&&pkg.contentEquals(e.getPackageName());
+        if(!own&&type!=AccessibilityEvent.TYPE_WINDOWS_CHANGED)return;
+        long now=clock(),at=Math.max(0,Math.min(now,now-(android.os.SystemClock.uptimeMillis()-e.getEventTime())));
+        boolean tap=type==AccessibilityEvent.TYPE_VIEW_CLICKED||type==AccessibilityEvent.TYPE_VIEW_LONG_CLICKED;
+        boolean scroll=type==AccessibilityEvent.TYPE_VIEW_SCROLLED&&!(e.getScrollDeltaX()==0&&e.getScrollDeltaY()==0);
+        if(tap||scroll){
+            synchronized(looksWake){arriving++;}
+            try{
+                if(scroll&&log.scrolling())log.scrolled(at,null,false);
+                else act(e,at,tap,type==AccessibilityEvent.TYPE_VIEW_LONG_CLICKED);
+            }catch(RuntimeException gone){log.activity(at);}
+            finally{synchronized(looksWake){arriving--;looksWake.notifyAll();}}
+        }else if(log.activity(at))synchronized(looksWake){looksWake.notifyAll();}
+    }
+    private void act(AccessibilityEvent e,long at,boolean tap,boolean hold){
+        AccessibilityNodeInfo n=e.getSource();
+        AccessibilityWindowInfo w=n==null?null:n.getWindow();
+        // Keys of a keyboard and the floating controls of this app are not controls of a screen, whatever app they belong to.
+        if(w!=null&&(w.getType()==AccessibilityWindowInfo.TYPE_INPUT_METHOD||w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION&&BuildConfig.APPLICATION_ID.equals(pkg)))return;
+        InteractionLook.Control c=null;boolean across=false;
+        if(n!=null&&pkg.contentEquals(n.getPackageName()==null?"":n.getPackageName())){
+            UiNode u=nodeOf(n);Rect r=framed(n::getBoundsInScreen);
+            u.left=r.left;u.top=r.top;u.right=r.right;u.bottom=r.bottom;
+            u.selected=n.isSelected();u.checked=n.isChecked();u.checkable=n.isCheckable();u.scrollable=n.isScrollable();
+            scanState(n,u,0,true);
+            if(!tap){u.label="";across=sideways(n,u.cls);}
+            c=InteractionLook.Control.of(u);
+        }else if(e.getClassName()!=null){
+            // The text of the event is not read: without its control there is no telling whether it was written by someone.
+            c=new InteractionLook.Control();c.cls=InteractionLook.cut(e.getClassName().toString(),120);
+        }
+        if(tap)log.tap(at,hold,c);else log.scrolled(at,c,across);
+    }
+    /** Looks at the app when it is worth it and gives the log what it sees. Whatever fails here never touches the session. */
+    private void looks(){
+        long rest=0,done=Long.MIN_VALUE/2;int failures=0;
+        while(!looksOver){
+            try{
+                synchronized(looksWake){
+                    while(!looksOver){
+                        long now=clock(),wait=log.due(now);
+                        if(wait>=0)wait=Math.max(wait,Math.max(rest,now-watchedAt<3000?LOOK_RECORDING_MS:0)-(now-done));
+                        if(wait==0)break;
+                        looksWake.wait(wait<0?1000:Math.min(wait,1000));
+                    }
+                }
+                synchronized(lookLock){
+                    if(looksOver)return;
+                    InteractionLook l=look();
+                    if(looksOver)return;
+                    rest=l==null?LOOK_AGAIN_MS:0;
+                    if(l!=null)seen(l,false);
+                }
+                failures=0;
+            }catch(InterruptedException e){return;}
+            catch(Throwable e){
+                rest=LOOK_FAILED_MS;
+                if(++failures==20){System.err.println("interactions: "+e);return;}
+            }
+            done=clock();
+        }
+    }
+    /** The app as it is now, without keeping any picture. Null when it was moving between the check and the picture. */
+    private InteractionLook look()throws Exception{
+        Obs o=new Obs();o.from=clock();
+        ui.clearCache();
+        android.view.Display physical=context.getSystemService(DisplayManager.class).getDisplay(0);
+        android.graphics.Point size=new android.graphics.Point(screenW,screenH);
+        if(physical!=null)physical.getRealSize(size);
+        o.w=size.x;o.h=size.y;log.size(o.w,o.h);
+        List<AccessibilityWindowInfo> windows=ui.getWindowsOnAllDisplays().get(displayId);
+        List<AccessibilityWindowInfo> ordered=windows==null?new ArrayList<>():new ArrayList<>(windows);
+        ordered.sort((a,b)->Integer.compare(b.getLayer(),a.getLayer()));
+        List<AccessibilityNodeInfo> roots=new ArrayList<>();
+        for(AccessibilityWindowInfo w:ordered){
+            AccessibilityNodeInfo root=w.getRoot();
+            String owner=root==null||root.getPackageName()==null?"":root.getPackageName().toString();
+            o.wins.add(winOf(w,owner));
+            if(pkg.equals(owner))roots.add(root);
+        }
+        o.owned=ActionPolicy.observeBlock(o.wins,pkg)==null;
+        if(o.owned){
+            for(AccessibilityNodeInfo root:roots)walk(null,root,o,0,o.windows++,false);
+            Bitmap shot=ui.takeScreenshot();
+            if(shot!=null){o.thumb=thumb(shot);shot.recycle();}
+            List<ActionPolicy.Win> after=currentWindows();
+            if(!ActionPolicy.sameLayout(o.wins,after)||ActionPolicy.observeBlock(after,pkg)!=null)return null;
+            o.heading=headingOf(o);
+        }
+        o.at=clock();
+        return lookOf(o);
+    }
+
     // ---------- long capture ----------
     /**
      * One image from here down. The only thing the engine ever does in a manual session is dragging the content of the audited
@@ -1069,6 +1271,10 @@ public final class Engine implements Runnable {
         int uid=context.getPackageManager().getPackageUid(pkg,0),done=0;
         boolean halve=first.bitmap.getWidth()>1200;
         String ended="",code="";boolean writing=false;
+        InteractionLook top=lookOf(first);
+        seen(top,settled(first));
+        // Drags that touched the app, even one cut short; the first one and the end of the last.
+        int moves=0;long began=0,over=0;
         try{
             StringBuilder tree=new StringBuilder();
             tree(tree,first,1,0,halve);
@@ -1091,7 +1297,10 @@ public final class Engine implements Runnable {
                         if(drag==null){code=done==0?"no_scroll":"end";break;}
                         String block=ActionPolicy.observeBlock(currentWindows(),pkg);
                         if(block!=null){code="left_app";ended=block;break;}
-                        if(!drag(drag,uid,r)){if(stop||r.end)continue;code="left_app";ended=Txt.t("la app dejó de estar delante","the app is no longer in front");break;}
+                        if(moves==0){began=clock();log.interrupt(began);}
+                        boolean whole=drag(drag,uid,r);
+                        if(whole||stop||r.end){moves++;over=clock();}
+                        if(!whole){if(stop||r.end)continue;code="left_app";ended=Txt.t("la app dejó de estar delante","the app is no longer in front");break;}
                         done++;scrolls++;
                         now=afterScroll();
                         if(!now.owned){code="left_app";ended=now.block;break;}
@@ -1123,6 +1332,7 @@ public final class Engine implements Runnable {
             keep(tmp,stem+".png");
             model.markCaptured(s,stem+".png",stem+".xml");
             captureStep.put(s.id,0);
+            log.captured(top,stem+".png",stem+".xml");
             describe(s,r,first,pieces>1?"long":"shot").put("asked_kind","long").put("pieces",pieces).put("scrolls",done).put("ended",code)
                 .put("width",width).put("height",height).put("scale",halve?0.5:1);
             if(pieces==1&&(code.equals("no_scroll")||code.equals("end")))return captured(s,Txt.t("no hay nada que desplazar: se guardó la vista actual","nothing to scroll: the current view was saved"));
@@ -1130,6 +1340,17 @@ public final class Engine implements Runnable {
             return captured(s,Txt.t("larga, ","long, ")+pieces+Txt.t(" tramos"," pieces")+(ended.isEmpty()?"":", "+ended));
         }finally{
             stopControl=false;
+            if(moves>0){
+                Obs end=now!=null?now:last;
+                // A drag cut short leaves the last look older than what is on screen.
+                InteractionLook b=null;
+                try{b=end.at>=over?lookOf(end):look();}catch(Exception e){model.warn(Txt.t("No se vio el final del desplazamiento: ","The end of the scroll was not seen: ")+human(e),model.current);}
+                if(b!=null)b.settled=b.present;
+                log.dragged(began,over,moves,top,b);
+                if(b!=null)seen(b,b.present);
+                log.activity(clock());
+            }
+            log.release(clock());
             recycle(now);if(last!=first)recycle(last);recycle(first);
             tmp.delete();
             report.put("inputs_sent",scrolls).put("scroll_gestures",scrolls);
@@ -1216,6 +1437,7 @@ public final class Engine implements Runnable {
      */
     public String watch(){
         JSONObject o=new JSONObject();
+        watchedAt=clock();
         try{
             o.put("ok",false).put("why","").put("rects",new JSONArray()).put("password",false);
             if(!observe||!running||stop||ui==null)return o.put("why",Txt.t("no hay observación en curso","nothing is being observed")).toString();
@@ -1255,6 +1477,7 @@ public final class Engine implements Runnable {
         try{
             JSONObject a=new JSONObject(about);
             Clip clip=new Clip();clip.ms=Math.max(0,a.optLong("duration_ms"));clip.w=a.optInt("width");clip.h=a.optInt("height");clip.ended=a.optString("ended");
+            clip.end=clock()-Math.max(0,a.optLong("ended_ago_ms"));
             clip.poster=new File(dir,"cover.tmp");clip.video=new File(dir,"video.tmp");
             android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createReliablePipe();
             CountDownLatch latch=new CountDownLatch(1);receiving=latch;received="";
@@ -1295,9 +1518,7 @@ public final class Engine implements Runnable {
         if(diskBytes+c.poster.length()+c.video.length()>diskLimit())throw new DiskFull();
         Bitmap cover=android.graphics.BitmapFactory.decodeFile(c.poster.getPath());
         if(cover==null)return refused(Txt.t("el vídeo no tiene ninguna imagen válida","the video has no valid image"));
-        int[] thumb=new int[64*128];
-        Bitmap small=Bitmap.createScaledBitmap(cover,64,128,true);small.getPixels(thumb,0,64,0,0,64,128);
-        if(small!=cover)small.recycle();cover.recycle();
+        int[] thumb=thumb(cover);cover.recycle();
         long seconds=Math.max(1,Math.round(c.ms/1000.0));
         String title=Txt.t("Vídeo ","Video ")+String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
         ExplorationModel.Screen s=model.manual(ScreenSignature.of(new ArrayList<>(),1),PerceptualHash.dhash(thumb,64,128),new ArrayList<>(),title,false,title,"video");
@@ -1307,6 +1528,7 @@ public final class Engine implements Runnable {
         model.markCaptured(s,stem+".png",stem+".xml");
         captureStep.put(s.id,0);
         describe(s,r,null,"video").put("video",stem+".mp4").put("duration_ms",c.ms).put("width",c.w).put("height",c.h).put("audio",false).put("ended",c.ended);
+        log.video(stem+".mp4",c.end-c.ms,c.end);
         return captured(s,"");
     }
 
@@ -1319,10 +1541,22 @@ public final class Engine implements Runnable {
         m.settleSamples=settleCount;m.avgSettleMs=settleCount==0?0:settleTotal/settleCount;m.maxSettleMs=settleMax;
         m.captureRequests=captureRequests;m.captureRejected=captureRejected;
         for(Map.Entry<String,JSONObject> e:captureMeta.entrySet())if(e.getValue().has("video"))m.videos.put(e.getKey(),e.getValue().optString("video"));
+        m.interactions=log.json(pkg,null);
         return m;
     }
-    private static final String AUDIT_ES="# Evidencia para auditoría visual\n\nLee REPORT.md y agent.json junto a las capturas (screens/<sección>/NNN-título.png y su .xml).\nCada pantalla tiene id, sección, ruta de acceso y nivel. Al explorar, cada captura aporta información nueva: las repeticiones se descartaron por jerarquía y huella visual.\nComprueba jerarquía, espaciado, tipografía, contraste, consistencia y etiquetas accesibles.\nCita imagen y elemento en cada hallazgo, separa observaciones de propuestas y relaciona con código solo tras inspeccionarlo.\nLa cobertura es parcial: no se pulsan acciones sensibles ni campos de texto. No se restauran datos, desplazamiento, sesión ni contenido remoto. Repetir un recorrido repite acciones, no garantiza un estado idéntico.\nCampos de texto, contraseñas y ventanas ajenas aparecen tapados en negro.\nEn modo observe (agent.json mode=observe) las capturas las pidió una persona en la pantalla principal; puede haber varias iguales. kind=long es una captura larga: el motor solo desplazó el contenido (pieces, scrolls, ended) y su .xml agrupa los tramos, cada uno con offset-y e image-scale. kind=video es un MP4 sin sonido (video, duration_ms) con su primera imagen como portada. El motor no abrió ni pulsó nada y no hay recorrido que repetir.\nPara comparar usa visual_audit.py con los ZIP de antes y después. Un cambio de píxeles no demuestra una mejora de diseño.\n";
-    private static final String AUDIT_EN="# Evidence for a visual audit\n\nRead REPORT.md and agent.json next to the captures (screens/<section>/NNN-title.png and its .xml).\nEvery screen has an id, a section, the way it was reached and a level. When exploring, every capture adds something new: repeats were discarded by hierarchy and visual fingerprint.\nCheck hierarchy, spacing, typography, contrast, consistency and accessible labels.\nQuote the image and the element in every finding, keep observations apart from proposals, and relate them to code only after inspecting it.\nCoverage is partial: sensitive actions and text fields are never pressed. Data, scroll position, session and remote content are not restored. Repeating a run repeats its actions; it does not guarantee an identical state.\nText fields, passwords and windows of other apps are painted black.\nIn observe mode (agent.json mode=observe) a person asked for each capture on the main screen; several may be the same. kind=long is a long capture: the engine only scrolled the content (pieces, scrolls, ended) and its .xml groups the pieces, each with offset-y and image-scale. kind=video is an MP4 without sound (video, duration_ms) with its first image as the cover. The engine opened and pressed nothing, so there is no run to repeat.\nTo compare, use visual_audit.py with the ZIPs from before and after. A change in pixels does not prove a better design.\n";
+    /** What an agent needs to read the positions and times of the log. */
+    private JSONObject sessionData()throws JSONException{
+        JSONObject e=report.optJSONObject("environment"),o=new JSONObject().put("engine",BuildConfig.VERSION_NAME).put("revision",BuildConfig.SOURCE_REVISION).put("mode",mode())
+            .put("app_version",report.optString("app_version")).put("app_version_code",report.optLong("app_version_code"))
+            .put("width",screenW).put("height",screenH).put("orientation",screenW>screenH?"landscape":"portrait");
+        if(e==null)return o;
+        o.put("density_dpi",e.optInt("density_dpi"));
+        String scale=e.optString("font_scale");
+        if(scale.matches("[0-9.]{1,8}"))o.put("font_scale",scale);
+        return o;
+    }
+    private static final String AUDIT_ES="# Evidencia para auditoría visual\n\nLee REPORT.md y agent.json junto a las capturas (screens/<sección>/NNN-título.png y su .xml).\nCada pantalla tiene id, sección, ruta de acceso y nivel. Al explorar, cada captura aporta información nueva: las repeticiones se descartaron por jerarquía y huella visual.\nComprueba jerarquía, espaciado, tipografía, contraste, consistencia y etiquetas accesibles.\nCita imagen y elemento en cada hallazgo, separa observaciones de propuestas y relaciona con código solo tras inspeccionarlo.\nLa cobertura es parcial: no se pulsan acciones sensibles ni campos de texto. No se restauran datos, desplazamiento, sesión ni contenido remoto. Repetir un recorrido repite acciones, no garantiza un estado idéntico.\nCampos de texto, contraseñas y ventanas ajenas aparecen tapados en negro.\nEn modo observe (agent.json mode=observe) las capturas las pidió una persona en la pantalla principal; puede haber varias iguales. kind=long es una captura larga: el motor solo desplazó el contenido (pieces, scrolls, ended) y su .xml agrupa los tramos, cada uno con offset-y e image-scale. kind=video es un MP4 sin sonido (video, duration_ms) con su primera imagen como portada. El motor no abrió ni pulsó nada y no hay recorrido que repetir.\ninteractions.json dice en orden qué se pulsó o desplazó y qué se vio después: control, origen (usuario, motor, disparador o desconocido), estado de antes y de después, resultado y tiempos en ms de sesión. sin_cambio_visible es que no se apreció ningún cambio en observed_ms; indeterminado, que no se puede saber, y reason dice por qué. La relación es solo de tiempo: no prueba la causa ni un fallo. En modo observe la cobertura es parcial (solo lo que la app comunica a Android), point es el centro estimado del control y no el dedo, y un cambio con origen desconocido pudo ser un toque no comunicado o la propia app.\nPara comparar usa visual_audit.py con los ZIP de antes y después. Un cambio de píxeles no demuestra una mejora de diseño.\n";
+    private static final String AUDIT_EN="# Evidence for a visual audit\n\nRead REPORT.md and agent.json next to the captures (screens/<section>/NNN-title.png and its .xml).\nEvery screen has an id, a section, the way it was reached and a level. When exploring, every capture adds something new: repeats were discarded by hierarchy and visual fingerprint.\nCheck hierarchy, spacing, typography, contrast, consistency and accessible labels.\nQuote the image and the element in every finding, keep observations apart from proposals, and relate them to code only after inspecting it.\nCoverage is partial: sensitive actions and text fields are never pressed. Data, scroll position, session and remote content are not restored. Repeating a run repeats its actions; it does not guarantee an identical state.\nText fields, passwords and windows of other apps are painted black.\nIn observe mode (agent.json mode=observe) a person asked for each capture on the main screen; several may be the same. kind=long is a long capture: the engine only scrolled the content (pieces, scrolls, ended) and its .xml groups the pieces, each with offset-y and image-scale. kind=video is an MP4 without sound (video, duration_ms) with its first image as the cover. The engine opened and pressed nothing, so there is no run to repeat.\ninteractions.json says in order what was pressed or scrolled and what was seen next; its fixed values are in Spanish. origin: usuario (the person), motor (the engine), disparador (the trigger), desconocido (unknown). outcome sin_cambio_visible: no change was seen in observed_ms; indeterminado: there is no telling, and reason says why. Times are session ms. The relation is only one of time: it proves neither a cause nor a failure. In observe mode it is partial (only what the app reports to Android), point is the estimated centre of the control and not the finger, and a change of unknown origin may be an unreported tap or the app itself.\nTo compare, use visual_audit.py with the ZIPs from before and after. A change in pixels does not prove a better design.\n";
     /** Everything except the screenshots, which are streamed from disk. */
     private Map<String,byte[]> generated()throws Exception{
         Map<String,byte[]> out=new LinkedHashMap<>();
@@ -1367,6 +1601,12 @@ public final class Engine implements Runnable {
             if(exploration!=null)out.put("exploration.json",exploration);
             out.put("REPORT.md",AuditReport.markdown(model,meta()).getBytes(StandardCharsets.UTF_8));
             out.put("index.html",AuditReport.html(model,meta()).getBytes(StandardCharsets.UTF_8));
+        }
+        JSONObject done=log.json(pkg,sessionData());
+        byte[] interactions=InteractionReport.bytes(done);
+        if(interactions!=null){
+            out.put(InteractionReport.FILE,interactions);
+            agent.put("interactions",InteractionReport.declared(done));
         }
         byte[] agentBytes=ActionPolicy.fitting(agent,"events","edges");
         if(agentBytes==null)throw new IOException(Txt.t("agent.json supera el tamaño máximo","agent.json is over the size limit"));

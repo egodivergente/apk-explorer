@@ -12,7 +12,7 @@ public final class ArchiveValidator {
     static final int MAX_ENTRIES=4000, MAX_NAME=200, MAX_STATES=1000, MAX_ROUTE_STEPS=ActionPolicy.MAX_ROUTE_STEPS;
     static final long MAX_ENTRY_BYTES=40L*1024*1024, MAX_VIDEO_BYTES=48L*1024*1024, MAX_TOTAL_BYTES=200L*1024*1024, MAX_JSON_BYTES=ActionPolicy.MAX_JSON_BYTES;
     static final int AGENT_SCHEMA=2, ROUTE_SCHEMA=1;
-    private static final Pattern NAME=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4}\\.(png|xml|mp4)|agent\\.json|route\\.json|exploration\\.json|AUDIT\\.md|REPORT\\.md|index\\.html");
+    private static final Pattern NAME=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4}\\.(png|xml|mp4)|agent\\.json|route\\.json|interactions\\.json|exploration\\.json|AUDIT\\.md|REPORT\\.md|index\\.html");
     private static final Pattern PACKAGE=Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
     private static final Set<String> STATUSES=new HashSet<>(Arrays.asList("finished_partial","finished_complete","stopped","external_boundary","replay_complete","observed","error"));
     private static final Set<String> KINDS=new HashSet<>(Arrays.asList("back","click","restart","scroll"));
@@ -118,6 +118,18 @@ public final class ArchiveValidator {
             if(step!=null&&!(step instanceof Integer&&(Integer)step>=0&&(Integer)step<=stepLimit))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": paso de recorrido no válido.",": invalid run step."));
         }
         r.put("captures",states.length());
+        byte[] logBytes=json.get(InteractionReport.FILE);
+        if(logBytes==null){
+            if(agent.has("interactions"))errors.add(Txt.t("Falta interactions.json.","interactions.json is missing."));
+        }else{
+            JSONObject log;
+            try{log=new JSONObject(new String(logBytes,StandardCharsets.UTF_8));}catch(JSONException e){log=null;}
+            String bad=log!=null&&!pkg.equals(log.optString("package"))?Txt.t("pertenece a otra app","it belongs to another app"):InteractionReport.problem(log,names);
+            JSONObject declared=agent.optJSONObject("interactions");
+            if(bad.isEmpty()&&(declared==null||declared.optInt("schema")!=InteractionReport.SCHEMA||!InteractionReport.FILE.equals(declared.optString("file"))||declared.optInt("count",-1)!=log.getJSONArray("interactions").length()))bad=Txt.t("no coincide con agent.json","it does not match agent.json");
+            if(bad.isEmpty())r.put("interactions",log.getJSONArray("interactions").length());
+            else errors.add(Txt.t("Registro de acciones: ","Action log: ")+bad+".");
+        }
         byte[] routeBytes=json.get("route.json");
         if(routeBytes!=null){
             r.put("has_route",true);

@@ -46,6 +46,20 @@ public class EnglishTextTest {
         for(String status:new String[]{"stopped","error","external_boundary","replay_complete","finished_partial"}){clean(AuditReport.terminalReason(status,""));clean(AuditReport.result(status));}
     }
 
+    @Test public void actionsAndResults()throws Exception{
+        for(boolean manual:new boolean[]{true,false})for(String action:InteractionReport.ACTIONS)for(String origin:InteractionReport.ORIGINS)for(String outcome:InteractionReport.OUTCOMES)
+            for(String reason:outcome.equals("indeterminado")?InteractionReport.REASONS:Collections.singleton("")){
+                JSONObject x=new JSONObject().put("order",1).put("at_ms",10).put("observed_ms",2500).put("action",action).put("origin",origin).put("outcome",outcome).put("performed",false)
+                    .put("from","e1").put("to","e2").put("added",new JSONArray().put("Night shift")).put("control",new JSONObject().put("role","boton").put("name",""))
+                    .put("control_hint",new JSONObject().put("name","Legend"));
+                if(!reason.isEmpty())x.put("reason",reason);
+                JSONObject log=new JSONObject().put("coverage",new JSONObject().put("source",manual?"eventos_de_la_app":"acciones_del_motor").put("taps_exposed",false).put("not_recorded",3))
+                    .put("states",new JSONArray().put(new JSONObject().put("id","e1").put("title","December")).put(new JSONObject().put("id","e2").put("hidden",true))).put("interactions",new JSONArray().put(x));
+                clean(InteractionReport.markdown(log));
+            }
+        clean(InteractionReport.problem(null,null));clean(InteractionReport.problem(new JSONObject().put("schema",1),null));
+    }
+
     @Test public void archiveChecksAndComparison()throws Exception{
         File file=ArchiveFixtures.write(tmp.newFile(),Collections.singletonMap("other.txt",new byte[]{1}));
         clean(ArchiveValidator.validate(file).getJSONArray("errors").toString());

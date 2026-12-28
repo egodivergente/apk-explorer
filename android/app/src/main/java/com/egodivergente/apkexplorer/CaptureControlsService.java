@@ -305,7 +305,8 @@ public final class CaptureControlsService extends Service {
             String answer="";JSONObject state=null;
             try{
                 if(e!=null){
-                    JSONObject about=new JSONObject().put("duration_ms",clip.ms).put("width",clip.w).put("height",clip.h).put("ended",clip.ended);
+                    JSONObject about=new JSONObject().put("duration_ms",clip.ms).put("width",clip.w).put("height",clip.h).put("ended",clip.ended)
+                        .put("ended_ago_ms",Math.max(0,(System.nanoTime()-clip.end)/1000000));
                     ParcelFileDescriptor pipe=e.receiveVideo(about.toString());
                     if(pipe!=null)try(DataOutputStream out=new DataOutputStream(new BufferedOutputStream(new ParcelFileDescriptor.AutoCloseOutputStream(pipe),64*1024))){send(clip.cover,out);send(clip.video,out);}
                     answer=e.videoResult();state=new JSONObject(e.statusData());

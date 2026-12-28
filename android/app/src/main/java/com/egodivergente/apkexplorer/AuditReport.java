@@ -14,6 +14,8 @@ public final class AuditReport {
         public int captureRequests, captureRejected;
         /** Screen id to its video, in the archive. */
         public final Map<String, String> videos = new HashMap<>();
+        /** What was done and what followed (interactions.json), or null. */
+        public org.json.JSONObject interactions;
     }
 
     public static boolean observe(Meta meta) { return "observe".equals(meta.mode); }
@@ -121,6 +123,7 @@ public final class AuditReport {
         for (ExplorationModel.Event e : m.events) { any = true; s.append("- [").append(e.type).append(Txt.t("] paso ","] step ")).append(e.step).append(e.screen.isEmpty() ? "" : " (" + e.screen + ")").append(": ").append(e.message).append("\n"); }
         if (!any) s.append(Txt.t("Sin errores ni avisos.\n","No errors or warnings.\n"));
 
+        s.append(InteractionReport.markdown(meta.interactions));
         s.append(Txt.t("\n## Rutas visitadas\n\n","\n## Path followed\n\n")).append(String.join(" → ", m.visitedPath.subList(0, Math.min(m.visitedPath.size(), 80)))).append(m.visitedPath.size() > 80 ? " → …" : "").append("\n");
         s.append(Txt.t("\n## Cobertura\n\n","\n## Coverage\n\n"));
         if (observe(meta)) {

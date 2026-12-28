@@ -27,8 +27,8 @@
     <string name="search_app">Buscar una app</string>
     <string name="capture_limit">Límite de capturas</string>
     <string name="observe_only">Capturar mientras navego</string>
-    <string name="observe_hint">Tú te mueves por la app y tocas el botón flotante en cada pantalla que quieras. Dos toques capturan una página larga y tres graban un vídeo. APK Explorer no pulsa nada en la app; solo la desplaza cuando pides una captura larga.</string>
-    <string name="observe_hint_notification">Tú te mueves por la app y eliges cada captura desde la notificación. APK Explorer no pulsa nada.</string>
+    <string name="observe_hint">Tú te mueves por la app y tocas el botón flotante en cada pantalla que quieras. Dos toques capturan una página larga y tres graban un vídeo. APK Explorer no pulsa nada en la app; solo la desplaza cuando pides una captura larga. Anota lo que tocas y qué pasa después, nunca lo que escribes.</string>
+    <string name="observe_hint_notification">Tú te mueves por la app y eliges cada captura desde la notificación. APK Explorer no pulsa nada. Anota lo que tocas y qué pasa después, nunca lo que escribes.</string>
     <string name="auto_run">Recorrido automático</string>
     <string name="resume_run">Seguir con %1$s</string>
     <string name="active_observe">Muévete por %1$s. En el botón flotante, un toque captura, dos hacen una captura larga y tres graban un vídeo. Mantenlo pulsado para ver el menú.</string>
@@ -192,6 +192,7 @@
     <string name="trees_failed">El recorrido falló: solo se añaden los textos.</string>
     <string name="trees_no_route">No se pudo comprobar el recorrido original: solo se añaden los textos.</string>
     <string name="trees_prefix">Se añaden los textos y el principio del recorrido (%1$s): sirve para comparar esa parte, no para repetirlo entero.</string>
+    <string name="trees_log">También se añade el registro de lo que se pulsó y qué pasó después. Las pantallas que no incluyas no salen en él.</string>
     <string name="trees_all">Se añaden los textos de cada captura y el recorrido, para comparar versiones.</string>
     <string name="preparing_zip">Preparando el ZIP…</string>
     <string name="select_one">Selecciona al menos una captura</string>
@@ -199,6 +200,7 @@
     <string name="export_count_question">¿Exportar %1$s?</string>
     <string name="export_warning">Las imágenes pueden mostrar datos personales, tuyos o de otras personas. Solo se tapan los campos de texto y las contraseñas: revisa el resto antes de compartirlas.</string>
     <string name="export_warning_trees">Los datos técnicos incluyen los textos que salen en pantalla.</string>
+    <string name="export_warning_log">También incluyen lo que se pulsó y qué pasó después, con los nombres de botones y pantallas.</string>
     <string name="review_again">Revisar</string>
     <string name="no_captures_saved">No hay capturas guardadas.</string>
     <string name="capture_unreadable">No se pudieron leer estas capturas.</string>

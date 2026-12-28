@@ -31,8 +31,8 @@
     <string name="search_app">Search apps</string>
     <string name="capture_limit">Capture limit</string>
     <string name="observe_only">Capture while I browse</string>
-    <string name="observe_hint">You move around the app and tap the floating button on each screen you want. Two taps capture a long page, three record a video. APK Explorer taps nothing in the app; it only scrolls it when you ask for a long capture.</string>
-    <string name="observe_hint_notification">You move around the app and choose each capture from the notification. APK Explorer taps nothing.</string>
+    <string name="observe_hint">You move around the app and tap the floating button on each screen you want. Two taps capture a long page, three record a video. APK Explorer taps nothing in the app; it only scrolls it when you ask for a long capture. It notes what you tap and what happens next, never what you type.</string>
+    <string name="observe_hint_notification">You move around the app and choose each capture from the notification. APK Explorer taps nothing. It notes what you tap and what happens next, never what you type.</string>
     <string name="auto_run">Automatic run</string>
     <string name="resume_run">Resume %1$s</string>
     <string name="active_observe">Move around %1$s. On the floating button: one tap captures, two make a long capture, three record a video. Hold it for the menu.</string>
@@ -199,6 +199,7 @@
     <string name="trees_failed">The run failed: only the texts are added.</string>
     <string name="trees_no_route">The original run could not be verified: only the texts are added.</string>
     <string name="trees_prefix">The texts and the start of the run (%1$s) are added: enough to compare that part, not to repeat it whole.</string>
+    <string name="trees_log">The record of what was tapped and what happened next is added too. Screens you leave out are not shown in it.</string>
     <string name="trees_all">The texts of each capture and the run are added, to compare versions.</string>
     <string name="preparing_zip">Preparing the ZIP…</string>
     <string name="select_one">Select at least one capture</string>
@@ -206,6 +207,7 @@
     <string name="export_count_question">Export %1$s?</string>
     <string name="export_warning">Images can show personal data, yours or someone else\'s. Only text and password fields are covered: check the rest before sharing.</string>
     <string name="export_warning_trees">The technical data includes the texts shown on screen.</string>
+    <string name="export_warning_log">It also includes what was tapped and what happened next, with the names of buttons and screens.</string>
     <string name="review_again">Review</string>
     <string name="no_captures_saved">There are no saved captures.</string>
     <string name="capture_unreadable">These captures could not be read.</string>

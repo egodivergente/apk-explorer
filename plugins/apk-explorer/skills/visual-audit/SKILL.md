@@ -28,6 +28,8 @@ One session at a time per phone. If it is busy, wait or ask; do not stop a sessi
 1. `get_overview`, all its pages: consistency between screens, which ones stand out, which repeat.
 2. `get_screen` for each distinct screen, and always for one you will criticise. Its text part has each control with bounds and size in dp.
 
+If you have the exported files, "Acciones y resultados" / "Actions and results" in `REPORT.md` lists what was tapped and what was seen next (`interactions.json` has the detail). Use it to find controls that seem to do nothing. `sin_cambio_visible` and `error` are candidates, not proven failures, and `indeterminado` says nothing either way.
+
 Never judge a screen from its title or its tree alone. A black, empty or foreign screen counts as not reviewed. Fields painted black are the tool's masking, not a defect of the app.
 
 Two things come from the virtual display, not from the app:

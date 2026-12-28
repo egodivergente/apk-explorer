@@ -31,7 +31,7 @@ final class ScreenRecorder {
     }
     enum Why { NOTHING, WHOLE_SCREEN, OTHER_APP, ERROR }
     /** ended is person, limit, rotated, left_app, system or error. */
-    static final class Clip { File video, cover; long ms; int w, h; String ended; }
+    static final class Clip { File video, cover; long ms, end; int w, h; String ended; }
 
     static final long MAX_MS=180_000, MAX_BYTES=44L*1024*1024;
     private static final long MS=1_000_000L, WAIT_APP=30_000*MS, AWAY=6_000*MS, MARKED=450*MS, SPACING=45*MS, DRAIN=700*MS;
@@ -140,7 +140,7 @@ final class ScreenRecorder {
         if(why!=null||abandoned){video.delete();cover.delete();}
         if(abandoned)return;
         final Why bad=why;
-        final Clip clip=new Clip();clip.video=video;clip.cover=cover;clip.ms=(last-first)/MS;clip.w=frame==null?0:frame.w;clip.h=frame==null?0:frame.h;clip.ended=ended;
+        final Clip clip=new Clip();clip.video=video;clip.cover=cover;clip.ms=(last-first)/MS;clip.end=last;clip.w=frame==null?0:frame.w;clip.h=frame==null?0:frame.h;clip.ended=ended;
         main.post(()->{if(bad==null)listener.done(clip);else listener.failed(bad);});
     }
     private void check(long now){

@@ -10,6 +10,10 @@ Versiones de la app Android. La herramienta de PC y el plugin para agentes se pu
   - **Tres toques** graban un vídeo MP4 sin sonido de la app. Android te pide elegirla cada vez. Un toque lo detiene y lo guarda; la sesión sigue.
   - **Mantenerlo pulsado** abre el menú: «Finalizar y guardar» u «Ocultar botón», que lo quita sin cerrar la sesión. Para recuperarlo, usa la notificación.
 - Las capturas largas y los vídeos salen en la galería y en la exportación. Los vídeos vienen sin marcar: míralos antes de incluirlos.
+- El ZIP con datos técnicos trae un registro de lo que se pulsó y qué pasó después, en `interactions.json` y resumido en `REPORT.md`. Lo llevan el recorrido automático y las sesiones manuales, sin tener que capturar antes y después.
+  - Distingue si cambia de pantalla, se abre un panel, cambia la selección o el contenido, se desplaza, sale un error o no se ve ningún cambio. Cuando no se puede saber, lo dice y da el motivo.
+  - En una sesión manual solo constan los toques que la app comunica a Android; hay apps que no comunican ninguno. No hace falta activar nada en Accesibilidad.
+  - No guarda lo que escribes ni sale en la exportación sin datos técnicos. De las pantallas que dejas fuera no se dice nada.
 - El botón necesita el permiso «Mostrar sobre otras aplicaciones»; sin él, la notificación sirve para capturar y terminar, como antes, pero no hay captura larga ni vídeo.
 - Con el botón flotante, la app elegida se abre sola al empezar.
 - Al terminar una captura manual ya no queda la notificación, y cerrar APK Explorer desde recientes también la termina y guarda.

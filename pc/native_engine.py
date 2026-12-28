@@ -19,7 +19,7 @@ MIN_SDK = 34
 #: The engine stops itself at 8 minutes; this leaves time to write and send the archive.
 SESSION_TIMEOUT = 10 * 60
 MAX_SCREENS = 40
-REPORTS = ("agent.json", "route.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json")
+REPORTS = ("agent.json", "route.json", "interactions.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json")
 ENTRY = re.compile(r"screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\.(png|xml|mp4)|screen-[0-9]{4}\.(png|xml|mp4)")
 PACKAGE_NAME = re.compile(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+")
 APK_PATH = re.compile(r"/[\w./~=+-]+\.apk")

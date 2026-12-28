@@ -25,7 +25,7 @@ public final class SessionStore {
     }
 
     /** Bump when ArchiveValidator rules change so cached verdicts are recomputed. */
-    static final int INDEX_VERSION=2;
+    static final int INDEX_VERSION=3;
     static final long MAX_IMPORT_BYTES=ArchiveValidator.MAX_TOTAL_BYTES;
     private static final Pattern ID=Pattern.compile("[0-9]{8}-[0-9]{9}-[0-9a-z]{1,8}");
     private static final String[] LEGACY={"inspection.zip","baseline.zip"};
