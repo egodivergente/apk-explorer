@@ -92,7 +92,13 @@ def _compare(a, b, out):
                 or ("route_total_steps" in report and (type(report["route_total_steps"]) is not int or report["route_total_steps"] != len(steps)))
                 or ("total_steps" in route and (type(route["total_steps"]) is not int or route["total_steps"] != len(steps))))
     route_incomplete = incomplete_route(ar, steps_a) or incomplete_route(br, steps_b)
-    environment_equal = ar.get("environment") == br.get("environment")
+    def drawn(report):
+        # Captures without render_density_dpi were drawn at the density they state.
+        environment = report.get("environment")
+        if not isinstance(environment, dict) or "density_dpi" not in environment:
+            return environment
+        return {"render_density_dpi": environment["density_dpi"], **environment}
+    environment_equal = drawn(ar) == drawn(br)
     report = {"schema": 1, "package": ar["package"], "environment_equal": environment_equal,
               "route_incomplete": route_incomplete,
               "before_version": ar.get("app_version"), "after_version": br.get("app_version"),

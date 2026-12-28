@@ -42,7 +42,8 @@ import org.xmlpull.v1.XmlSerializer;
 public final class Engine implements Runnable {
     public volatile boolean running=true, stop=false;
     public volatile String status=Txt.t("Preparando pantalla virtual…","Preparing the virtual display…");
-    static final int W=720, H=1600;
+    /** Frame of every capture, hierarchy and threshold; the virtual display is drawn at the density of the main one. */
+    static final int W=720, H=1600, DPI=320;
     static final long CAPTURE_WAIT_MS=6000, CAPTURE_ANSWER_MS=20000;
     static final long SESSION_MS=8*60*1000L, SETTLE_MAX_MS=7000, SETTLE_LOADING_MS=6500;
     static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
@@ -62,6 +63,7 @@ public final class Engine implements Runnable {
     private final String sessionId;
     private volatile String state="preparing", lastCapture="";
     private int screenW=W, screenH=H, captureRequests, captureRejected;
+    private RenderFrame frame=RenderFrame.of(W,H,DPI,DPI);
     /** Copies of the model counters for binder threads: the model itself is only touched by the engine thread. */
     private volatile int shownCaptures, shownActions;
     private final Map<String,JSONObject> captureMeta=new LinkedHashMap<>();
@@ -231,8 +233,16 @@ public final class Engine implements Runnable {
     }
     // System-only flags isolate focus and keyguard on this shell-owned display.
     @android.annotation.SuppressLint("WrongConstant")
-    private static VirtualDisplay createTrustedDisplay(DisplayManager dm, android.view.Surface surface, int flags) {
-        return dm.createVirtualDisplay("APK Explorer", W, H, 320, surface, flags);
+    private static VirtualDisplay createTrustedDisplay(DisplayManager dm, RenderFrame f, android.view.Surface surface, int flags) {
+        return dm.createVirtualDisplay("APK Explorer", f.width, f.height, f.dpi, surface, flags);
+    }
+    /** Density of the main display with the person's own setting applied, as apps see it; 0 when Android does not tell. */
+    @SuppressWarnings("deprecation")
+    private static int mainDensity(Context c){
+        android.view.Display main=c.getSystemService(DisplayManager.class).getDisplay(0);
+        if(main==null)return 0;
+        android.util.DisplayMetrics m=new android.util.DisplayMetrics();main.getRealMetrics(m);
+        return m.densityDpi;
     }
     /**
      * The virtual display has its own power group. With the phone screen off that group falls asleep a few seconds after
@@ -259,12 +269,13 @@ public final class Engine implements Runnable {
         Context shellContext=context.createPackageContext("com.android.shell",Context.CONTEXT_IGNORE_SECURITY);
         thread=new HandlerThread("explorer-display");thread.start();
         Handler handler=new Handler(thread.getLooper());
-        reader=ImageReader.newInstance(W,H,PixelFormat.RGBA_8888,2);
+        frame=RenderFrame.of(W,H,DPI,mainDensity(context));
+        reader=ImageReader.newInstance(frame.width,frame.height,PixelFormat.RGBA_8888,2);
         reader.setOnImageAvailableListener(r->{try(Image image=r.acquireLatestImage()){}catch(Exception ignored){}},handler);
         // Only this trusted display is unlocked; never dismiss the physical keyguard.
         // Own content, destroy activities on release and own focus.
         int flags=1|2|8|(1<<6)|(1<<8)|(1<<10)|(1<<11)|(1<<12)|(1<<13)|(1<<14)|(1<<15);
-        display=createTrustedDisplay(shellContext.getSystemService(DisplayManager.class),reader.getSurface(),flags);
+        display=createTrustedDisplay(shellContext.getSystemService(DisplayManager.class),frame,reader.getSurface(),flags);
         if(display==null || (displayId=display.getDisplay().getDisplayId())<=0) throw new IOException(Txt.t("No se pudo crear una pantalla virtual","A virtual display could not be created"));
         awake=keepAwake(shellContext,displayId);
         IBinder binder=(IBinder)Class.forName("android.os.ServiceManager").getMethod("getService",String.class).invoke(null,"window");
@@ -400,10 +411,23 @@ public final class Engine implements Runnable {
         for(int i=0;i<n.getChildCount();i++)scanState(n.getChild(i),u,depth+1,false);
     }
     private static void attr(XmlSerializer x,String key,Object value)throws Exception{x.attribute("",key,value==null?"":value.toString());}
+    /** Bounds of a node or window in the frame of the captures. */
+    private Rect framed(java.util.function.Consumer<Rect> source){
+        Rect r=new Rect();source.accept(r);
+        int[] b=frame.bounds(r.left,r.top,r.right,r.bottom);
+        r.set(b[0],b[1],b[2],b[3]);
+        return r;
+    }
+    private Bitmap framed(Bitmap shot){
+        if(!frame.scales())return shot;
+        Bitmap out=Bitmap.createScaledBitmap(shot,W,H,true);
+        if(out!=shot)shot.recycle();
+        return out;
+    }
     private void walk(XmlSerializer x,AccessibilityNodeInfo n,Obs o,int depth,int windowRank,boolean inClickable) throws Exception {
         if(n==null || depth>60 || !pkg.contentEquals(n.getPackageName()==null?"":n.getPackageName()))return;
         UiNode u=new UiNode();
-        Rect r=new Rect();n.getBoundsInScreen(r);
+        Rect r=framed(n::getBoundsInScreen);
         u.cls=String.valueOf(n.getClassName());u.resId=n.getViewIdResourceName()==null?"":n.getViewIdResourceName();
         u.text=ActionPolicy.mask(n.getText()==null?"":n.getText().toString(),n.isPassword(),n.isEditable());
         u.desc=ActionPolicy.mask(n.getContentDescription()==null?"":n.getContentDescription().toString(),n.isPassword(),n.isEditable());
@@ -461,7 +485,7 @@ public final class Engine implements Runnable {
                 shot.recycle();o.owned=false;o.block=Txt.t("la pantalla cambió durante la captura","the screen changed during the capture");return o;
             }
         }
-        o.bitmap=masked(shot,o);
+        o.bitmap=masked(framed(shot),o);
         Bitmap small=Bitmap.createScaledBitmap(o.bitmap,64,128,true);
         o.thumb=new int[64*128];small.getPixels(o.thumb,0,64,0,0,64,128);
         if(small!=o.bitmap)small.recycle();
@@ -478,8 +502,8 @@ public final class Engine implements Runnable {
         for(ActionPolicy.Win w:wins)if(!w.pkg.isEmpty()&&(why.contains("("+w.pkg+")")||why.endsWith(" "+w.pkg)))return why.replace(w.pkg,appName(w.pkg));
         return why;
     }
-    private static ActionPolicy.Win winOf(AccessibilityWindowInfo w,String rootPackage){
-        Rect wb=new Rect();w.getBoundsInScreen(wb);
+    private ActionPolicy.Win winOf(AccessibilityWindowInfo w,String rootPackage){
+        Rect wb=framed(w::getBoundsInScreen);
         ActionPolicy.Win win=new ActionPolicy.Win(rootPackage,w.getType(),w.getLayer(),w.isActive(),wb.left,wb.top,wb.right,wb.bottom);
         win.focused=w.isFocused();
         return win;
@@ -666,7 +690,7 @@ public final class Engine implements Runnable {
                 .put("display_mode",observe?"physical_display_observation":"native_virtual_display")
                 .put("session_id",sessionId).put("schema",2).put("replay",replay!=null).put("started_at",startedAt)
                 .put("engine",BuildConfig.VERSION_NAME).put("text_language",Txt.t("es","en"))
-                .put("environment",new JSONObject().put("density_dpi",observe?context.getResources().getConfiguration().densityDpi:320)
+                .put("environment",new JSONObject().put("density_dpi",observe?context.getResources().getConfiguration().densityDpi:DPI)
                     .put("sdk",android.os.Build.VERSION.SDK_INT).put("model",android.os.Build.MODEL)
                     .put("locale",Locale.getDefault().toLanguageTag())
                     .put("night_mode",context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
@@ -678,6 +702,7 @@ public final class Engine implements Runnable {
             if(replay==null&&resume)loadSession();else prepareFresh();
             if(observe)openObserve();else open();
             report.getJSONObject("environment").put("width",screenW).put("height",screenH);
+            if(!observe)report.getJSONObject("environment").put("render_density_dpi",frame.dpi);
             state="running";
             result=observe?runObserve():replay!=null?runReplay():runExplore();
         } catch(Throwable e){result="error";Throwable cause=e;while(cause instanceof java.lang.reflect.InvocationTargetException&&cause.getCause()!=null)cause=cause.getCause();try{report.put("error",human(cause)).put("error_detail",cause.toString());}catch(Exception ignored){} }
@@ -850,7 +875,7 @@ public final class Engine implements Runnable {
             else if(kind.equals("scroll")){
                 String foreign=foreignTop();
                 if(foreign!=null){result="external_boundary";resultReason=inFront(foreign);break;}
-                shell("input","-d",String.valueOf(displayId),"swipe","360","1250","360","450","350");
+                shell("input","-d",String.valueOf(displayId),"swipe",frame.x(360),frame.y(1250),frame.x(360),frame.y(450),"350");
             }
             else{
                 int found=0,index=-1;

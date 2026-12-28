@@ -2,6 +2,11 @@
 
 Versiones de la app Android. La herramienta de PC y el plugin para agentes se publican con el código.
 
+## Sin publicar
+
+- El recorrido automático ya no corta las letras de las apps hechas con React Native: la pantalla virtual usa la densidad del móvil. Las capturas siguen midiendo 720×1600.
+- `explorer.py --virtual` usa también la densidad del móvil si no indicas `--virtual-size`; ahí las capturas salen al tamaño real de esa pantalla, por ejemplo 1264×2800 a 560 ppp.
+
 ## Plugin para agentes 1.0.0
 
 - Un plugin para Claude Code, Codex y Antigravity CLI con el servidor y una guía de auditoría visual. Funciona con APK Explorer 1.1.0, desde el ordenador o desde Termux. Cómo instalarlo, en [MCP.md](MCP.md#instalarlo-como-plugin).

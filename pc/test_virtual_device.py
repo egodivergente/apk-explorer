@@ -23,6 +23,12 @@ class VirtualTests(unittest.TestCase):
             device.shell("input", "tap", 20, 30)
             shell.assert_called_once_with("input", "-d", 7, "tap", 20, 30)
 
+    def test_default_size_uses_the_density_in_use(self):
+        self.assertEqual(v.matching_size("Physical density: 600\nOverride density: 560\n"), "1264x2800/560")
+        self.assertEqual(v.matching_size("Physical density: 320\n"), "720x1600/320")
+        self.assertEqual(v.matching_size("Physical density: 450\n"), "1016x2256/450")
+        self.assertEqual(v.matching_size(""), "720x1600/320")
+
     def test_no_force_stop(self):
         device = self.device()
         with patch.object(e.Android, "shell") as shell:

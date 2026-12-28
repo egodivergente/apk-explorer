@@ -19,6 +19,18 @@ def display_blocks(raw):
         r"Display: mDisplayId=(\d+)(.*?)(?=\n\s*Display: mDisplayId=|\Z)", raw, re.S)}
 
 
+def matching_size(raw):
+    """360x800 dp at the density of the phone, from `wm density`.
+
+    React Native measures text with the density of the main display and draws it with that of the display the app is on:
+    with different ones, letters are cut. Sides are multiples of 8 because scrcpy aligns them for the encoder.
+    """
+    found = dict(re.findall(r"(Physical|Override) density: (\d+)", raw))
+    dpi = int(found.get("Override") or found.get("Physical") or 320)
+    width, height = (-(-dp * dpi // (160 * 8)) * 8 for dp in (360, 800))
+    return f"{width}x{height}/{dpi}"
+
+
 def build_probe(destination):
     sdk = Path(os.environ.get("ANDROID_HOME") or Path(os.environ.get("LOCALAPPDATA", "")) / "Android/Sdk")
     jars = sorted(sdk.glob("platforms/android-*/android.jar"), reverse=True)
@@ -34,11 +46,11 @@ def build_probe(destination):
 class VirtualAndroid(Android):
     virtual = True
 
-    def __init__(self, serial="", host="", size="720x1600/320"):
+    def __init__(self, serial="", host="", size=None):
         super().__init__(serial, host)
         if host:
             raise RuntimeError("Modo virtual: usa una conexión ADB desde este PC; SSH aún no está implementado.")
-        if not re.fullmatch(r"[1-9]\d{2,3}x[1-9]\d{2,3}/[1-9]\d{1,3}", size):
+        if size and not re.fullmatch(r"[1-9]\d{2,3}x[1-9]\d{2,3}/[1-9]\d{1,3}", size):
             raise ValueError("Resolución virtual inválida: ejemplo 720x1600/320")
         self.size = size
         self.display = None
@@ -54,6 +66,7 @@ class VirtualAndroid(Android):
         if int(super().shell("getprop", "ro.build.version.sdk")) < 34:
             raise RuntimeError("El lector virtual requiere Android 14 o posterior.")
         self.guard_main()
+        self.size = self.size or matching_size(super().shell("wm", "density"))
         scrcpy = executable("scrcpy")
         self.temp = tempfile.TemporaryDirectory(prefix="apk-explorer-virtual-")
         folder = Path(self.temp.name)

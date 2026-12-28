@@ -11,6 +11,9 @@ python pc/explorer.py --inspect com.empresa.app --virtual --json
 
 También admite `--inspect C:\ruta\app.apk`, `--project archivo.apk --project-run`
 y `--virtual-size 1080x2400/420`. En la ventana, marca **Pantalla virtual**.
+Sin `--virtual-size` se usan 360×800 dp con la densidad del móvil. Con otra densidad,
+las apps de React Native miden el texto con la del móvil y lo dibujan con la virtual:
+las letras salen cortadas.
 El ajuste de la ventana se recuerda. Para agentes, `--virtual` debe ser explícito.
 
 ## Requisitos y funcionamiento

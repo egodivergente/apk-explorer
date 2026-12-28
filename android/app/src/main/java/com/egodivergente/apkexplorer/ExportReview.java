@@ -29,7 +29,7 @@ final class ExportReview {
     private static final Pattern TOKEN=Pattern.compile("[a-z_]{1,40}"), VERSION=Pattern.compile("[\\w .+()-]{1,64}"), ENV_TEXT=Pattern.compile("[\\w .,+()-]{0,64}");
     private static final Set<String> STATUSES=new HashSet<>(Arrays.asList("finished_partial","finished_complete","stopped","external_boundary","replay_complete","observed","error"));
     private static final Set<String> KINDS=new HashSet<>(Arrays.asList("back","click","restart","scroll"));
-    private static final String[] ENV_INTS={"width","height","density_dpi","sdk","night_mode"}, ENV_TEXTS={"model","locale","font_scale"};
+    private static final String[] ENV_INTS={"width","height","density_dpi","render_density_dpi","sdk","night_mode"}, ENV_TEXTS={"model","locale","font_scale"};
     private static final byte[] PNG={(byte)0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
 
     private ExportReview(){}

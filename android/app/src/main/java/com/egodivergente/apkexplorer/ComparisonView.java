@@ -14,7 +14,7 @@ import org.json.*;
 
 /** Before/after viewer. Screens are paired only when the same route reached them; anything else is listed unpaired. */
 public final class ComparisonView {
-    private static final String[] ENV={"width","height","density_dpi","font_scale","night_mode","locale","sdk","model"};
+    private static final String[] ENV={"width","height","density_dpi","render_density_dpi","font_scale","night_mode","locale","sdk","model"};
 
     static final class Pair { final int before, after, step; Pair(int b,int a,int s){before=b;after=a;step=s;} }
 
@@ -36,7 +36,10 @@ public final class ComparisonView {
         if(eb==null||ea==null)p.warnings.add(Txt.t("Una de las capturas no indica su entorno.","One of the captures does not state its environment."));
         boolean geometry=false;
         if(eb!=null&&ea!=null)for(String k:ENV){
-            String vb=String.valueOf(eb.opt(k)),va=String.valueOf(ea.opt(k));
+            boolean drawn=k.equals("render_density_dpi");
+            if(drawn&&!eb.has(k)&&!ea.has(k))continue;
+            // Captures without it were drawn at the density they state.
+            String vb=String.valueOf(eb.opt(drawn&&!eb.has(k)?"density_dpi":k)),va=String.valueOf(ea.opt(drawn&&!ea.has(k)?"density_dpi":k));
             if(vb.equals(va))continue;
             p.warnings.add(Txt.t("Entorno distinto · ","Different environment · ")+setting(k)+": "+vb+" → "+va);
             if(k.equals("width")||k.equals("height")||k.equals("density_dpi"))geometry=true;
@@ -72,6 +75,7 @@ public final class ComparisonView {
         case "width":return Txt.t("ancho","width");
         case "height":return Txt.t("alto","height");
         case "density_dpi":return Txt.t("densidad","density");
+        case "render_density_dpi":return Txt.t("densidad de dibujo","drawing density");
         case "font_scale":return Txt.t("tamaño de letra","font size");
         case "night_mode":return Txt.t("tema oscuro","dark theme");
         case "locale":return Txt.t("idioma","language");
