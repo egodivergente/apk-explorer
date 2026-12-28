@@ -123,7 +123,7 @@ final class NavigationReport {
         if (!times.isEmpty()) AuditFiles.put(moves, "median_ms", times.get(times.size() / 2), "p95_ms", times.get(Math.min(times.size() - 1, (int) Math.ceil(times.size() * .95) - 1)), "max_ms", times.get(times.size() - 1));
         JSONObject about = AuditFiles.of("complete", false, "source", cover == null ? "acciones_del_motor" : cover.optString("source"), "pending_actions", pending < 0 ? null : (Object) pending);
         if (cover != null && cover.has("taps_exposed")) about.put("taps_exposed", cover.optBoolean("taps_exposed"));
-        return AuditFiles.start(pkg).put("coverage", about).put("screens", screens).put("edges", all).put("loops", loops(trail, imageOf)).put("redundant", extra).put("no_response", quiet).put("timeline", timeline).put("transitions", moves);
+        return AuditFiles.start(pkg).put("coverage", about).put("screens", screens).put("edges", all).put("loops", withStalls(loops(trail, imageOf), list, byState)).put("redundant", extra).put("no_response", quiet).put("timeline", timeline).put("transitions", moves);
     }
     private static void spot(Place a, JSONObject x, JSONObject c) throws JSONException {
         JSONObject p = c.optJSONObject("point");
@@ -140,6 +140,37 @@ final class NavigationReport {
         }
         q[2]++; if (x.optString("outcome").equals("sin_cambio_visible")) q[3]++;
     }
+    // Recovery can loop without ever producing a transition. Compare the raw
+    // state IDs, not titles shared by different views. Keep one entry per run.
+    private static JSONArray withStalls(JSONArray out, JSONArray list, Map<String, Place> states) throws JSONException {
+        String last = "";
+        int count = 0;
+        JSONArray orders = new JSONArray();
+        for (int i = 0; i <= list.length() && out.length() < 200; i++) {
+            JSONObject x = list.optJSONObject(i);
+            String id = x == null ? "" : x.optString("from");
+            boolean stalled = x != null && !id.isEmpty() && states.containsKey(id) && id.equals(x.optString("to"))
+                    && x.optBoolean("performed", true) && "motor".equals(x.optString("origin"))
+                    && "sin_cambio_visible".equals(x.optString("outcome"))
+                    && ("atras".equals(x.optString("action")) || "reiniciar".equals(x.optString("action")));
+            if (!stalled || !last.equals(id)) {
+                if (count >= LOOP_TIMES) {
+                    Place place = states.get(last);
+                    JSONObject loop = AuditFiles.of("screens", new JSONArray().put(place.id), "times", count, "orders", orders);
+                    if (!place.image.isEmpty()) loop.put("image", place.image);
+                    out.put(loop);
+                }
+                if (count > 0) orders = new JSONArray();
+                count = 0;
+            }
+            if (stalled) {
+                last = id;
+                if (++count <= 60) orders.put(x.getInt("order"));
+            }
+        }
+        return out;
+    }
+
     /** The same way round, several times in a row. */
     private static JSONArray loops(List<Object[]> trail, Map<String, String> imageOf) throws JSONException {
         JSONArray out = new JSONArray();

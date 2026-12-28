@@ -212,4 +212,26 @@ public class ExplorationModelTest {
         assertTrue(m.observe(different, near, o.cands, "Otra pantalla", "Otra pantalla", "").isNew);
         assertEquals(2, m.screens.size());
     }
+
+    @Test public void failedBackRetiresLearnedRoute() {
+        ExplorationModel m = new ExplorationModel();
+        SimApp.Obs o = new SimApp().observe();
+        String id = m.observe(o.sig, o.hash, o.cands, o.title, o.section).screen.id;
+        m.backDest.put(id, "old");
+        m.performed(ExplorationModel.Decision.of(ExplorationModel.Decision.Type.BACK, "test"));
+        m.observe(o.sig, o.hash, o.cands, o.title, o.section);
+        assertFalse(m.backDest.containsKey(id));
+        assertTrue(m.backBroken.contains(id));
+        assertEquals(1, m.loops);
+    }
+
+    @Test public void stationaryRecoveryIsOneLoop() throws Exception {
+        org.json.JSONArray actions = new org.json.JSONArray();
+        for (int i = 0; i < 16; i++) actions.put(AuditFiles.of("order", 279+i, "from", "e108", "to", "e108",
+                "origin", "motor", "action", i%8 == 0 ? "reiniciar" : "atras", "outcome", "sin_cambio_visible"));
+        org.json.JSONObject log = AuditFiles.of("states", new org.json.JSONArray().put(AuditFiles.of("id","e108")), "interactions", actions);
+        org.json.JSONArray loops = NavigationReport.of(log, "test.app", 720, 1600, 0).getJSONArray("loops");
+        assertEquals(1, loops.length());
+        assertEquals(16, loops.getJSONObject(0).getInt("times"));
+    }
 }
