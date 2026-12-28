@@ -8,10 +8,11 @@
   prepare    a new branch in a separate copy to fix it (needs --allow-changes)
   scenarios  which conditions and events this device allows
   events     pause, recreation, rotation, process death, network loss… and what the app keeps
+  overdraw   how many times the app paints each point of the screen it is on
   restore    puts back settings left behind by an interrupted scenario
   farm       the same audit on physical phones of AWS Device Farm (devices, plan, submit, status, fetch, clean)
 
-Needs ADB and APK Explorer 1.1.0 or later on the phone. Audits run on a virtual display. Conditions and events change
+Needs ADB and an APK Explorer with Full audit (build 12 or later) on the phone. Audits run on a virtual display. Conditions and events change
 settings of the device: only on emulators, farm phones and test phones named with --test-device, and always put back.
 Exit codes: 0 fine, 1 problem, 2 regressions or an issue not fixed.
 """
@@ -136,6 +137,16 @@ def restore(o):
 
 
 # ---------- Device Farm ----------
+def overdraw(o):
+    adb = scenarios.Adb(o.serial, o.adb)
+    scenarios.allowed(adb, o.package, o.allow)
+    r = scenarios.overdraw(adb, o.package, o.here, o.test_device)
+    names = {"sin_capas_de_mas": ("sin capas de más", "no extra layers"), "una": ("una de más", "one extra"), "dos": ("dos de más", "two extra"),
+             "tres": ("tres de más", "three extra"), "cuatro_o_mas": ("cuatro o más", "four or more")}
+    lines = [r["verdict"] + (": " + r["why"] if "why" in r else "")] + [f"  {say(*names[k])}: {v} %" for k, v in r.get("extra_layers", {}).items()]
+    return r, "\n".join(lines + [r["limits"]]), 2 if r["verdict"] == "mirar" else 0
+
+
 def farm_job(o):
     """What runs on the AWS computer. It leaves the ZIP of the audit, the events and the reason when something fails."""
     import os
@@ -254,6 +265,9 @@ def parser():
     c.add_argument("--here", action="store_true", help="starts from the screen the app is on, with whatever is typed in it")
     c.add_argument("--allow", action="append", default=[], metavar="PACKAGE")
     c.add_argument("--out", help="also writes the JSON to this file")
+    c = add(sub, "overdraw", overdraw, "package", device=True)
+    c.add_argument("--here", action="store_true", help="measures the screen the app is on now")
+    c.add_argument("--allow", action="append", default=[], metavar="PACKAGE")
     add(sub, "restore", restore, device=True)
     c = add(sub, "farm-job", farm_job, "job")  # used by the test spec on the AWS computer
     c.add_argument("--out", required=True)

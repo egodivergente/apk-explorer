@@ -4,6 +4,15 @@ Versiones de la app Android. La herramienta de PC y el plugin para agentes se pu
 
 ## Sin publicar
 
+- **Auditoría completa**, un botón nuevo en Explorar. Recorre la app sola, contigo al mando o repitiendo una ruta, y saca una lista de incidencias por severidad y pantalla. Qué mide y qué no, en [AUDITS.md](AUDITS.md).
+  - Cada incidencia trae sus pasos, la captura, lo que se esperaba, lo que se vio y cuánta seguridad hay. Se puede repetir, comparar con otra auditoría y exportar.
+  - Encima de la captura se ven los límites de los controles y las incidencias, y se simulan tres tipos de daltonismo y la visión en gris, sin tocar la imagen original. Los vídeos se ven a cámara lenta.
+  - Mapa de pantallas, zonas pulsadas y cronología. Un punto exacto solo se enseña cuando se conoce; si no, se marca el centro del control.
+  - Respuesta de cada acción, arranque, CPU, memoria, fotogramas, cierres, bloqueos y errores de la app. Solo mide mientras dura y no cambia ajustes del móvil.
+  - Si la detienes, se guarda y se analiza lo que haya.
+- Los agentes también auditan: `start_audit`, `get_audit` y `compare_audits` en el [servidor MCP](MCP.md#auditoría-completa).
+- `pc/audit.py`, para el ordenador: repite una auditoría, dice si una incidencia está arreglada, busca su sitio en el código, prueba la app con otra letra, tema, red o idioma en un emulador o móvil de pruebas, y prepara la misma auditoría en móviles de AWS Device Farm. No envía nada a AWS sin confirmarlo.
+- El ZIP con datos técnicos trae `issues.json`, `performance.json`, `navigation.json`, `errors.json`, `accessibility.json` y `environment.json`. Los ZIP anteriores se siguen leyendo.
 - **Capturar mientras navego** tiene un botón flotante. Arrástralo si estorba; lleva la cuenta de capturas, no sale en las imágenes y desaparece al acabar la sesión.
   - **Un toque** guarda la pantalla, siempre, aunque sea igual que la anterior. Antes una pantalla repetida se descartaba.
   - **Dos toques** hacen una captura larga: APK Explorer desplaza el contenido hacia abajo desde donde estás y lo une en una sola imagen. Se para al final, cuando no puede unir un tramo con seguridad o cuando vuelves a tocar, y guarda hasta donde llegó.

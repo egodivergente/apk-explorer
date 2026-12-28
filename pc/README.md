@@ -61,6 +61,11 @@ GitHub. El acceso depende de los permisos de la cuenta autenticada. El inventari
 del código y la APK seleccionada pueden pertenecer a revisiones diferentes: el
 inventario no implica que esas pantallas existan en el binario ni que se hayan visitado.
 
+## Auditar, comparar y comprobar arreglos
+
+`python pc/audit.py` repite un problema, busca su sitio en el código y dice si el arreglo
+funcionó; también prueba otras condiciones y prepara auditorías en AWS Device Farm. Guía: [AUDITS.md](../AUDITS.md).
+
 ## Línea de comandos
 
 Para agentes con MCP, el [servidor MCP](../MCP.md) (`pc/apk_explorer_mcp.py`). Para una
@@ -128,6 +133,7 @@ automáticamente al repositorio ni se envían a un servicio externo.
 
 ```powershell
 python -m unittest discover -s pc -p test_explorer.py -v
+python -m unittest discover -s pc -p test_audit_tools.py -v
 ```
 
 Se ejecutan desde la raíz del repositorio. Cubren rutas ramificadas y su recuperación,

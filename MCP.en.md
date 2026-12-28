@@ -135,10 +135,21 @@ This stops an agent's mistake or an instruction injected in what it reads. It do
 | `get_screen` | One capture as an image (JPEG or PNG, optional maximum size) with its controls and texts, bounds in px and size in dp. |
 | `get_overview` | Up to 9 numbered captures on one image. |
 | `replay` | Repeats a finished run on the version installed now, to compare before and after: with the reference `session_id` or with the `agent.json` of an exported ZIP. |
+| `start_audit`, `get_audit`, `compare_audits` | [Full audit](#full-audit): issues, measures and comparison. |
 | `export` | ZIP of the session on the phone, in the same layout as the app's, ready for `adb pull`. |
 | `list_sessions`, `delete_session` | Stored sessions and deletion. |
 
 Typical flow: `list_apps`, `explore`, `status` with `wait_seconds=50` until it ends, then `get_overview` and `get_screen` on the screens of interest. To compare after a change: install the new build, `replay` with the reference `session_id`, export both sessions and compare them with [`pc/visual_audit.py`](pc/AGENT_USAGE.md).
+
+## Full audit
+
+A run that also measures and analyses. What it measures and its limits, in [AUDITS.en.md](AUDITS.en.md).
+
+- **`start_audit`**: `mode` `explore` presses by itself, with the same rules as `explore`, and takes `max_captures`; `observe` is for you to navigate, with no maximum; `replay` repeats a session or the `agent.json` of a ZIP, and with `rounds` repeats it several times to see whether memory grows. Follow it with `status`.
+- **`get_audit`**: the `summary`, the `issues` (filtered by severity, area or id) or each technical file.
+- **`compare_audits`**: what is new, what remains and what was solved. With `issue_id` it answers for just one. `sin_comprobar` ("not checked") means that place was not visited again, not that it is fixed.
+
+The cycle of a fix, when the agent has the code and your permission to change it: `start_audit`; `get_audit` for the issue, with its steps and evidence; find the place in the code; fix it on a separate branch; install the new build; `start_audit` with `replay` on the first session, and `compare_audits` with its `issue_id`. This server does not touch code, install or publish. `pc/audit.py locate` and `prepare` help with the search and the branch.
 
 ## Privacy and limits
 

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -53,12 +54,14 @@ class Phone:
         self.radio = {"wifi": "1", "data": "1"}
         self.emulator, self.accounts, self.side = emulator, accounts, side
         self.screens, self.crash, self.fails, self.engine, self.debuggable = [FORM], "", "", None, True
-        self.sdk = "36"
+        self.build, self.sdk, self.overdraw, self.picture = 12, "36", "", lambda painted: b""
 
     def __call__(self, args, **kw):
         assert args[1] == "-s"
         verb, rest = args[3], args[4:]
         self.lines.append(" ".join(args[3:]))
+        if verb == "exec-out":
+            return subprocess.CompletedProcess(args, 0, self.picture(self.overdraw == "show"), b"")
         if self.fails and re.search(self.fails, self.lines[-1]):
             return subprocess.CompletedProcess(args, 1, b"", b"no se pudo")
         if verb == "shell":
@@ -71,6 +74,10 @@ class Phone:
 
     def shell(self, line):
         w = line.split()
+        if line == "getprop debug.hwui.overdraw":
+            return self.overdraw
+        if w[:2] == ["setprop", "debug.hwui.overdraw"]:
+            self.overdraw = w[2].strip("'")
         if line.startswith("getprop ro.kernel.qemu"):
             return "1" if self.emulator else ""
         if line == "getprop ro.build.version.sdk":
@@ -80,7 +87,7 @@ class Phone:
         if line.startswith("pm path"):
             return "package:/data/app/x/base.apk"
         if line == "dumpsys package com.egodivergente.apkexplorer":
-            return "versionCode=11 versionName=1.1.0"
+            return f"versionCode={self.build} versionName=1.1.0"
         if line.startswith("dumpsys package"):
             return f"  Package [{PKG}] (1):\n    flags=[ {'DEBUGGABLE ' if self.debuggable else ''}HAS_CODE ]"
         if w[0] == "settings":
@@ -118,7 +125,7 @@ class Phone:
         return ADB(serial, "adb", self)
 
     def state(self):
-        return dict(self.settings), dict(self.wm), self.night, self.locale, dict(self.radio)
+        return dict(self.settings), dict(self.wm), self.night, self.locale, dict(self.radio), self.overdraw
 
 
 class Case(unittest.TestCase):
@@ -310,7 +317,72 @@ class EventTests(Case):
         self.assertEqual(self.one("pausa", [FORM, screen(("TextView", "z", "Inicio", "false"), package="com.launcher")])["verdict"], "pierde")
 
 
+def raw(pixels, w=40, h=40, head=4):
+    """What `screencap` gives: width, height, format, colour space and RGBA."""
+    return struct.pack("<3I", w, h, 1) + bytes(head) + b"".join(bytes(pixels(x, y)) + b"\xff" for y in range(h) for x in range(w))
+
+
+class OverdrawTests(Case):
+    APP = FORM.replace("[0,0][1,1]", "[0,8][40,40]", 1)
+
+    def phone(self, tint, base=(200, 180, 160), **kw):
+        phone = Phone(**kw)
+        phone.screens = [self.APP]
+
+        def mix(x, y, painted):
+            c = tint(x, y)
+            return tuple(round((u * (255 - c[3]) + v * c[3]) / 255) for u, v in zip(base, c)) if painted and c else base
+        phone.picture = lambda painted: raw(lambda x, y: mix(x, y, painted))
+        return phone
+
+    def test_layers_are_read_from_the_colours_of_android_inside_the_app_only(self):
+        # The bar above the app is painted red and must not count; the app is half clean and half with four layers.
+        phone = self.phone(lambda x, y: sc.LAYERS[3] if y < 8 or x >= 20 else None)
+        before = phone.state()
+        r = sc.overdraw(phone.adb(), PKG)
+        self.assertEqual((r["verdict"], r["extra_layers"]), ("mirar", {"sin_capas_de_mas": 50, "una": 0, "dos": 0, "tres": 0, "cuatro_o_mas": 50}))
+        self.assertEqual(phone.state(), before)
+        self.assertFalse(sc.state_file("emulator-5554").exists())
+
+    def test_each_layer_is_told_from_the_others(self):
+        phone = self.phone(lambda x, y: sc.LAYERS[x // 10])
+        r = sc.overdraw(phone.adb(), PKG)
+        self.assertEqual(sum(r["extra_layers"].values()), 100)
+        self.assertGreater(min(list(r["extra_layers"].values())[1:]), 15)
+
+    def test_what_cannot_be_read_is_not_a_figure(self):
+        for tint, base in ((lambda x, y: None, (9, 9, 9)), (lambda x, y: sc.LAYERS[0], (0, 0, 0)), (lambda x, y: (90, 10, 200, 200), (200, 180, 160))):
+            r = sc.overdraw(self.phone(tint, base).adb(), PKG)
+            self.assertEqual(r["verdict"], "indeterminado")
+            self.assertNotIn("extra_layers", r)
+
+    def test_a_failure_halfway_puts_the_setting_back(self):
+        phone = self.phone(lambda x, y: None)
+        phone.picture = lambda painted: raw(lambda x, y: (1, 2, 3)) if not painted else b""
+        with self.assertRaises(AuditError):
+            sc.overdraw(phone.adb(), PKG)
+        self.assertEqual(phone.overdraw, "")
+
+    def test_a_personal_phone_is_left_alone(self):
+        phone = self.phone(lambda x, y: None, emulator=False, accounts=1)
+        with self.assertRaises(AuditError):
+            sc.overdraw(phone.adb("SER"), PKG, declared="SER")
+        self.assertFalse([x for x in phone.lines if "setprop" in x or "am start" in x])
+
+    def test_from_the_command_line(self):
+        code, out, err = self.main("overdraw", PKG, "--serial", "emulator-5554", "--json", phone=self.phone(lambda x, y: sc.LAYERS[1]))
+        self.assertEqual((code, json.loads(out)["extra_layers"]["dos"]), (0, 100), err)
+
+
 class RunTests(Case):
+    def test_an_engine_without_audits_says_so_before_touching_anything(self):
+        phone = Phone()
+        phone.build = 11
+        before = phone.state()
+        with self.assertRaisesRegex(AuditError, "compilación 12"):
+            sc.audit(phone.adb(), sc.request(PKG, 8, scenario="letra_maxima"), self.tmp / "x", log=lambda *_: None)
+        self.assertEqual((phone.state(), phone.engine), (before, None))
+
     def test_an_audit_leaves_its_files_and_nothing_on_the_phone(self):
         phone = Phone()
         code, out, _ = self.main("run", PKG, "--serial", "emulator-5554", "--max", 15, "--out", self.tmp / "o", "--json", phone=phone)

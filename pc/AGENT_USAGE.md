@@ -16,6 +16,13 @@ Si el móvil no tiene esa versión, `--inspect` usa el explorador antiguo del
 PC, que toca la pantalla física, y lo avisa por `stderr`; `--legacy-engine` lo fuerza.
 El manifiesto dice cuál se usó en `engine`: `native` o `legacy`.
 
+## Auditoría completa y arreglos
+
+`python pc/audit.py run|show|compare|verify|locate|prepare --json` audita, enseña cada incidencia
+con sus pasos y pruebas, busca su sitio en el código y dice si se arregló. `prepare` solo crea una
+rama aparte y exige `--allow-changes`, que da el dueño del proyecto: no lo añadas por tu cuenta.
+Tampoco `--allow`, `--test-device`, `--no-private-data`, `--confirm` ni `--accept-cost`. Guía: [AUDITS.md](../AUDITS.md).
+
 ## Auditoría antes/después
 
 Usa una referencia exportada por la app Android o por `export` del servidor MCP.

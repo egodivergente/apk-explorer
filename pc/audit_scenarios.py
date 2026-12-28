@@ -3,6 +3,7 @@
 Two kinds of scenario:
   conditions  set before an audit and put back after it: font, density, right to left, dark theme, slow animations, network.
   events      done to the app on the main screen: pause and return, recreation, process death, rotation, offline and back.
+And `overdraw`, which has Android paint how many times each pixel was drawn and reads it from the screen.
 
 Everything that is changed is written down first and put back at the end, also after an error or Ctrl+C. If the computer or
 the cable fails halfway, `audit.py restore` puts it back later. A phone that is not an emulator has to be named as a test
@@ -16,6 +17,7 @@ from pathlib import Path
 import re
 import shlex
 import signal
+import struct
 import subprocess
 import time
 import uuid
@@ -25,9 +27,12 @@ from audit_report import AuditError, read, say
 import native_engine
 
 SETTLE_TRIES, SETTLE_PAUSE = 10, 0.7
+#: The first build whose engine can audit; 1.1.0 was published as 11.
+MIN_ENGINE = 12
 #: Same as AuditRequest.java.
 MAX_ROUNDS = 50
 SETTING_NAME, SETTING_VALUE = re.compile(r"[a-z_]{1,64}"), re.compile(r"[A-Za-z0-9_.,:-]{1,64}")
+OVERDRAW = "debug.hwui.overdraw"
 ANIMATIONS = ("animator_duration_scale", "transition_animation_scale", "window_animation_scale")
 
 
@@ -114,6 +119,8 @@ def value(adb, what):
         return "enable" if adb.shell("settings get global " + {"wifi": "wifi_on", "data": "mobile_data"}[what["name"]]) not in ("0", "null", "") else "disable"
     if what["kind"] == "emulated_network":
         return None
+    if what["kind"] == "overdraw":
+        return adb.shell("getprop " + OVERDRAW) or None
     raise ValueError(what["kind"])
 
 
@@ -137,6 +144,9 @@ def put(adb, what, to):
     elif what["kind"] == "emulated_network":
         adb.call("emu", "network", "speed", to or "full")
         adb.call("emu", "network", "delay", to or "none")
+    elif what["kind"] == "overdraw":
+        adb.shell(f"setprop {OVERDRAW} " + (to or "''"))
+        adb.ask("service call activity 1599295570")  # what Developer options does so that open apps notice (SYSPROPS_TRANSACTION)
     else:
         raise ValueError(what["kind"])
 
@@ -301,6 +311,7 @@ def capabilities(adb, package="", declared=""):
         for name, text in names.items():
             why = "" if name == "normal" else blocked or unavailable(name, adb, package, what)
             rows.append({"name": name, "kind": group, "what": say(*text), "available": not why} | ({"reason": why} if why else {}))
+    rows.append({"name": "sobredibujado", "kind": "medida", "what": say("Cuántas veces se pinta cada punto (orden overdraw)", "How many times each point is painted (overdraw command)"), "available": not blocked} | ({"reason": blocked} if blocked else {}))
     return {"serial": adb.serial, "device": what, "scenarios": rows,
             "note": say("Las condiciones se auditan en la pantalla virtual del motor (720x1600); el giro y el tamaño solo existen como eventos en la pantalla principal.",
                         "Conditions are audited on the engine's virtual display (720x1600); rotation and size only exist as events on the main screen.")}
@@ -353,6 +364,9 @@ def audit(adb, asked, output, declared="", log=print, condition=None):
         app = native_engine.require(adb.ask)
     except native_engine.NotInstalled as exc:
         raise AuditError(str(exc)) from None
+    if app["version_code"] < MIN_ENGINE:
+        raise AuditError(say(f"La APK Explorer de ese móvil ({app['version_name']}, compilación {app['version_code']}) aún no tiene Auditoría completa: hace falta la compilación {MIN_ENGINE} o posterior.",
+                             f"The APK Explorer on that phone ({app['version_name']}, build {app['version_code']}) does not have Full audit yet: it needs build {MIN_ENGINE} or later."))
     if name == "normal":
         run_engine(adb, app, asked, output, log)
     else:
@@ -413,6 +427,19 @@ def tree(adb, package):
         return snapshot(adb.shell("cat " + remote), package)
     finally:
         adb.ask("rm -f " + remote)
+
+
+def bounds(adb, package):
+    """Where the app is on the main screen, in pixels."""
+    remote = "/data/local/tmp/apk-explorer-pc-" + uuid.uuid4().hex + ".xml"
+    try:
+        adb.shell("uiautomator dump " + remote, timeout=35)
+        found = re.search(r'<node [^>]*package="' + re.escape(package) + r'"[^>]*bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', adb.shell("cat " + remote))
+    finally:
+        adb.ask("rm -f " + remote)
+    if not found:
+        raise AuditError(say("La app no está en pantalla.", "The app is not on the screen."))
+    return tuple(map(int, found.groups()))
 
 
 def snapshot(raw, package):
@@ -561,3 +588,77 @@ def events(adb, package, names, here=False, declared="", log=print):
     return {"schema": 1, "package": package, "device": kind(adb), "sdk": int(number(adb.ask("getprop ro.build.version.sdk")) or 0), "events": out, "restored": True,
             "limits": say("Mira lo que se ve en el árbol de la pantalla: la posición de una lista o un vídeo no se compara. «pierde» es un indicio que hay que mirar.",
                           "It looks at what the tree of the screen says: the position of a list or a video is not compared. “pierde” is a lead to look at.")}
+
+
+# ---------- overdraw ----------
+#: Colour and opacity Android adds for one, two, three, and four or more extra layers (HWUI, Properties::OverdrawColorSet).
+LAYERS = ((0, 0, 255, 0x2F), (0, 255, 0, 0x2F), (255, 0, 0, 0x3F), (255, 0, 0, 0x7F))
+OVERDRAW_WAIT = 2
+
+
+def screen(adb):
+    """The main screen without compressing: (width, height, offset, bytes)."""
+    raw = adb.call("exec-out", "screencap", timeout=40, binary=True)
+    w, h, form = struct.unpack_from("<3I", raw) if len(raw) > 16 else (0, 0, 0)
+    head = len(raw) - w * h * 4
+    if form != 1 or head not in (12, 16):
+        raise AuditError(say("Este móvil no da la imagen en un formato conocido.", "This phone does not give its screen in a known format."))
+    return w, h, head, raw
+
+
+def layers(before, after, box, step=4):
+    """Share of the app's area by extra layers, from the same screen without and with Android's paint. Exact colours only."""
+    w, h, head, a = before
+    if after[:3] != before[:3]:
+        raise AuditError(say("La pantalla giró mientras se medía.", "The screen rotated while measuring."))
+    b, count, moved, dark, total = after[3], [0] * 5, 0, 0, 0
+    left, top, right, bottom = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
+    for y in range(top, bottom, step):
+        for x in range(left, right, step):
+            i, total = head + 4 * (y * w + x), total + 1
+            was, now = a[i:i + 3], b[i:i + 3]
+            dark += was == b"\0\0\0"
+            if was == now:
+                count[0] += 1
+                continue
+            for n, (red, green, blue, alpha) in enumerate(LAYERS, 1):
+                if all(abs(v - (u * (255 - alpha) + c * alpha) / 255) <= 3 for u, v, c in zip(was, now, (red, green, blue))):
+                    count[n] += 1
+                    break
+            else:
+                moved += 1
+    if not total:
+        raise AuditError(say("La app no ocupa la pantalla.", "The app is not on the screen."))
+    return [round(100 * n / total, 1) for n in count], round(100 * moved / total, 1), dark == total
+
+
+def overdraw(adb, package, here=False, declared=""):
+    """How many times the app paints each point of the screen it is on. Changes a developer setting and puts it back."""
+    why = guard(adb, declared)
+    if why:
+        raise AuditError(why)
+    out = {"schema": 1, "package": package, "device": kind(adb), "source": OVERDRAW, "unit": "porcentaje de la zona de la app",
+           "limits": say("Solo la pantalla que se ve en ese momento, y solo lo que dibuja Android (HWUI): juegos, vídeo, mapas, Flutter y contenido web quedan fuera. Pintar dos veces no siempre es un problema.",
+                         "Only the screen shown at that moment, and only what Android draws (HWUI): games, video, maps, Flutter and web content are left out. Painting twice is not always a problem.")}
+    with Restorer(adb) as settings:
+        what = {"kind": "overdraw"}
+        if value(adb, what) not in (None, "false"):
+            settings.change(what, None)
+        if not here:
+            launch(adb, package)
+        if not settled(adb, package):
+            raise AuditError(say("La pantalla no llegó a pararse.", "The screen never settled."))
+        box = bounds(adb, package)
+        before = screen(adb)
+        settings.change(what, "show")
+        time.sleep(OVERDRAW_WAIT)
+        after = screen(adb)
+    share, moved, dark = layers(before, after, box)
+    painted = {"sin_capas_de_mas": share[0], "una": share[1], "dos": share[2], "tres": share[3], "cuatro_o_mas": share[4]}
+    if dark:
+        return out | {"verdict": "indeterminado", "why": say("La pantalla sale en negro: la app no deja capturarla.", "The screen comes out black: the app does not let it be captured.")}
+    if moved > 20:
+        return out | {"verdict": "indeterminado", "why": say(f"El {moved} % de la pantalla cambió mientras se medía.", f"{moved}% of the screen changed while measuring.")}
+    if not sum(share[1:]):
+        return out | {"verdict": "indeterminado", "why": say("Android no marcó nada: o no hay capas de más o la app no dibuja con HWUI.", "Android marked nothing: either there are no extra layers or the app does not draw with HWUI.")}
+    return out | {"verdict": "mirar" if share[3] + share[4] > 25 else "normal", "extra_layers": painted, "unreadable": moved}
