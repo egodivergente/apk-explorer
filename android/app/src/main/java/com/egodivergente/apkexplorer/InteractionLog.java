@@ -19,7 +19,7 @@ final class InteractionLog {
     /** A list that moves this soon after a tap is moved by the app, not by a finger. */
     static final long ECHO = 600;
     private static final long TWICE = 40, PAUSE = 300, MOVING = 1200, CONFIRM = 1100, TICK = 5000, GAP = 200, CALM = 200, HURRY = 500, SLOW = 3000;
-    private static final int LOOKS = 8, MAX_CHANGES = 150, MAX_TYPED = 80;
+    private static final int LOOKS = 8, MAX_CHANGES = 1500, MAX_TYPED = 80;
 
     private static final class Pending {
         JSONObject json; long at, until, seen = -1, echo = -1; int times = 1;

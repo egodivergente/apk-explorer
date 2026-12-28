@@ -101,7 +101,8 @@ acciones, acciones pendientes y motivo de parada; `status` del motor (`finished_
 `finished_complete`, `external_boundary`, `stopped` o `error`). Junto a las capturas quedan
 `agent.json`, `REPORT.md`, `AUDIT.md`, `route.json`, `interactions.json` y `session.zip`, el mismo
 ZIP que exporta la app. Salida 0 con capturas, 2 sin ninguna y 1 ante error. `--max-states` limita las
-capturas (hasta 40); el motor se para a los 8 minutos o a las 160 acciones.
+capturas, cualquier entero desde 1; el motor se para justo ahí, al agotar lo que puede explorar
+o tras 8 minutos o 160 acciones seguidas sin una pantalla nueva.
 
 `interactions.json` (schema 1) dice qué se hizo y qué se vio después, en orden:
 

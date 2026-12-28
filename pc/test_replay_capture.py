@@ -16,7 +16,7 @@ class ReplayRouteTests(unittest.TestCase):
             {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}], "total_steps": 2},
             {"schema": 1, "package": "test.app", "steps": [], "mode": "observe"},
             {"schema": 1, "package": "test.app", "steps": []},
-            {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}] * 161},
+            {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}] * 3001},
             {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}], "total_steps": True},
         ]
         for route in routes:
@@ -64,11 +64,11 @@ class ReplayRouteTests(unittest.TestCase):
                     replay(reference, base / "out.zip", base / "app.apk", "adb", "test")
                 adb.assert_called_once()
 
-    def test_160_complete_steps_pass_route_validation(self):
+    def test_the_longest_complete_route_passes_route_validation(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             reference = base / "reference.zip"
-            route = {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}] * 160}
+            route = {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}] * 3000}
             with zipfile.ZipFile(reference, "w") as archive:
                 archive.writestr("route.json", json.dumps(route))
             with patch("replay_capture.subprocess.run", side_effect=RuntimeError("ADB invoked")) as adb:
@@ -103,7 +103,7 @@ class ReplayRouteTests(unittest.TestCase):
         self.assertEqual(result["captures"], 2)
         self.assertFalse(any(c[0] == "push" and str(c[1]).endswith(".apk") for c in calls))
         engine = next(c for c in calls if c[0] == "shell" and "app_process" in c[1])
-        self.assertTrue(engine[1].startswith("CLASSPATH='" + installed + "' app_process / com.egodivergente.apkexplorer.Engine test.app 20 "))
+        self.assertTrue(engine[1].startswith("CLASSPATH='" + installed + "' app_process / com.egodivergente.apkexplorer.Engine test.app 1 "))
 
     def test_replay_keeps_the_screens_the_reference_kept(self):
         route = {"schema": 1, "package": "test.app", "steps": [{"kind": "back"}] * 3}

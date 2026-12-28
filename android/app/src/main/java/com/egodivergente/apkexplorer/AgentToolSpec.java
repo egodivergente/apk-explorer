@@ -29,13 +29,13 @@ final class AgentToolSpec {
         t.put(tool("explore", "Explore an app",
                 "Start an automatic run of an allowed app on a virtual display (720x1600 px, 320 dpi) while the person keeps using the phone. "
                 + "It opens the installed app with its real data and session, presses menus, tabs and items, and captures each new screen. "
-                + "Returns a session_id at once; call status with wait_seconds until it ends. One session at a time per phone. Runs stop after 8 minutes or 160 actions.",
-                props().put("package", str("Package name, e.g. com.company.app")).put("max_screens", integer("Captures to take, 1-20 (default 12)", 1, AgentPolicy.MAX_SCREENS)),
+                + "Returns a session_id at once; call status with wait_seconds until it ends. One session at a time per phone. It ends when nothing is left to explore, at max_screens, or after 8 minutes or 160 actions without a new screen.",
+                props().put("package", str("Package name, e.g. com.company.app")).put("max_screens", whole("Most captures to keep, any whole number from 1 (default 12)")),
                 arr("package"), acting()));
         t.put(tool("observe", "Observe the main screen",
                 "Start a manual session on the phone's main screen: nothing is opened or pressed. The person navigates the app and you call capture for each screen they want. "
-                + "Captures are refused while another app or a system window is in front.",
-                props().put("package", str("Package name of the app the person will use")).put("max_screens", integer("Captures allowed, 1-20 (default 12)", 1, AgentPolicy.MAX_SCREENS)),
+                + "Captures are refused while another app or a system window is in front. There is no maximum: it goes on until stop.",
+                props().put("package", str("Package name of the app the person will use")),
                 arr("package"), annotations(false, false, false, false)));
         t.put(tool("capture", "Capture the main screen",
                 "In an observe session, photograph the main screen now. Waits up to 20 s for the app to be in front and settled. A refusal does not end the session.",
@@ -65,7 +65,7 @@ final class AgentToolSpec {
                 props().put("session_id", str("Session id")).put("page", integer("Page of 9 captures, from 1", 1, 999)), arr("session_id"), readOnly()));
         t.put(tool("replay", "Repeat a run",
                 "Repeat a finished explore session on the app as it is installed now, keeping a screen at the same steps, to compare before and after a change. "
-                + "Give reference_session_id, or route with the content of agent.json from an exported ZIP (route.json alone keeps a screen at every step and is refused when that is over 20). Returns a new session_id.",
+                + "Give reference_session_id, or route with the content of agent.json from an exported ZIP (route.json alone keeps a screen at every step). Returns a new session_id.",
                 props().put("reference_session_id", str("A finished explore session")).put("route", new JSONObject().put("type", "object").put("description", "agent.json of an export (or its route.json)")),
                 null, acting()));
         t.put(tool("export", "Export a session",
@@ -89,6 +89,7 @@ final class AgentToolSpec {
     private static JSONObject props() { return new JSONObject(); }
     private static JSONObject str(String d) throws JSONException { return new JSONObject().put("type", "string").put("description", d); }
     private static JSONObject bool(String d) throws JSONException { return new JSONObject().put("type", "boolean").put("description", d); }
+    private static JSONObject whole(String d) throws JSONException { return new JSONObject().put("type", "integer").put("description", d).put("minimum", 1); }
     private static JSONObject integer(String d, int min, int max) throws JSONException {
         return new JSONObject().put("type", "integer").put("description", d).put("minimum", min).put("maximum", max);
     }

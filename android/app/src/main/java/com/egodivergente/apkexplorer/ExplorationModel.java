@@ -81,6 +81,8 @@ public final class ExplorationModel {
     public final Set<String> backBroken = new HashSet<>();
     public final List<String> visitedPath = new ArrayList<>();
     public int maxDepth = 4, observations, duplicateObservations, actionsDone, navigationActions, restarts, loops, noProgress, externalExits;
+    /** Since the last new screen: a long run that keeps finding some is not a loop. */
+    private int recentRestarts, recentLoops;
     public String current = "", landing = "", stopReason = "";
     public boolean forceRestart;
     private Pending last, lastClick;
@@ -131,7 +133,7 @@ public final class ExplorationModel {
             screens.put(s.id, s);
             registerActs(s, cands);
             seen.screen = s; seen.isNew = true; seen.matchedBy = "nueva";
-            noProgress = 0;
+            noProgress = 0; recentRestarts = 0; recentLoops = 0;
         } else {
             best.visits++;
             registerActs(best, cands);
@@ -220,7 +222,7 @@ public final class ExplorationModel {
         if (recent.size() >= 8 && noProgress >= 6) {
             Set<String> distinct = new HashSet<>(recent);
             if (distinct.size() <= 2) {
-                loops++;
+                loops++; recentLoops++;
                 events.add(new Event("loop", Txt.t("Bucle de navegación entre ", "Navigation loop between ") + String.join(" ↔ ", distinct) + Txt.t(": se reinicia la app para salir", ": the app is restarted to get out"), s.id, actionsDone));
                 forceRestart = true;
                 for (String id : distinct) { Screen x = screens.get(id); if (x != null) for (Act a : x.acts) if (a.status.equals("done") && distinct.contains(a.dest)) a.broken++; }
@@ -244,6 +246,16 @@ public final class ExplorationModel {
             }
     }
 
+    /** A chain of screens can never be longer than the captures allowed, so a larger maximum is not cut short by the depth. */
+    public static int depthFor(int maxCaptures) { return Math.max(4, maxCaptures); }
+    /** Raises the depth of a session being resumed and brings back what was left out only for being too deep. */
+    public void deepen(int depth) {
+        if (depth <= maxDepth) return;
+        maxDepth = depth;
+        for (Screen s : screens.values()) if (s.depth < depth) for (Act a : s.acts)
+            if (a.status.equals("skipped") && (a.reason.startsWith("profundidad máxima (") || a.reason.startsWith("maximum depth ("))) { a.status = "pending"; a.reason = ""; }
+    }
+
     public Act bestPending(Screen s) {
         Act best = null;
         for (Act a : s.acts) if (a.status.equals("pending") && a.attempts < 2 && !excluded.contains(a) && (best == null || a.rank < best.rank)) best = a;
@@ -252,8 +264,8 @@ public final class ExplorationModel {
 
     public Decision next(List<Candidate> cands) {
         if (noProgress >= MAX_NO_PROGRESS) return stop(noProgress + Txt.t(" acciones seguidas sin pantallas nuevas", " actions in a row without new screens"));
-        if (loops >= 3) return stop(Txt.t("bucle persistente de navegación","persistent navigation loop"));
-        if (forceRestart) { forceRestart = false; if (restarts < MAX_RESTARTS) return restart(Txt.t("salir de un bucle","get out of a loop")); }
+        if (recentLoops >= 3) return stop(Txt.t("bucle persistente de navegación","persistent navigation loop"));
+        if (forceRestart) { forceRestart = false; if (recentRestarts < MAX_RESTARTS) return restart(Txt.t("salir de un bucle","get out of a loop")); }
         excluded.clear();
         resolveKnownTabs();
         for (int attempt = 0; attempt < 64; attempt++) {
@@ -284,7 +296,7 @@ public final class ExplorationModel {
             }
             if (bestScreen == null) {
                 if (unreachable.isEmpty()) return stop(abandoned ? noRoute() : excluded.isEmpty() ? COMPLETE : Txt.t("quedan acciones pendientes que no están visibles ahora","there are pending actions that are not visible now"));
-                if (restarts < MAX_RESTARTS && !freshStart) return restart(Txt.t("llegar a pantallas pendientes","reach pending screens"));
+                if (recentRestarts < MAX_RESTARTS && !freshStart) return restart(Txt.t("llegar a pantallas pendientes","reach pending screens"));
                 for (Screen x : unreachable) { x.unreachable = true; events.add(new Event("error", Txt.t("Pantalla inalcanzable desde la app: ", "Screen that cannot be reached from the app: ") + x.id + " «" + x.title + "»", x.id, actionsDone)); }
                 continue;
             }
@@ -312,7 +324,7 @@ public final class ExplorationModel {
     private static String noRoute() { return Txt.t("sin ruta fiable hacia las pantallas pendientes","no reliable route to the pending screens"); }
 
     private Decision stop(String why) { stopReason = why; return Decision.stop(why); }
-    private Decision restart(String why) { restarts++; return Decision.of(Decision.Type.RESTART, why); }
+    private Decision restart(String why) { restarts++; recentRestarts++; return Decision.of(Decision.Type.RESTART, why); }
 
     private Candidate find(List<Candidate> cands, String key) {
         for (Candidate c : cands) if (c.key.equals(key) && c.skipReason == null) return c;

@@ -148,7 +148,7 @@ Flujo típico: `list_apps`, `explore`, `status` con `wait_seconds=50` hasta que 
 - `explore` y `replay` funcionan con la pantalla del móvil apagada, porque el recorrido va en una pantalla virtual. Si la app que se audita está abierta en la pantalla principal, no empiezan. `observe` necesita la pantalla encendida y a la persona delante.
 - Las sesiones de los agentes van en `/data/local/tmp/apk-explorer-agent/`, aparte de las de la app y de las de `explorer.py`. Se guardan las 10 últimas; `delete_session` borra una.
 - Arranca el servidor siempre de la misma forma (ADB, o `rish` sin root): con root, sus carpetas pueden quedar fuera del alcance de ADB.
-- Cada recorrido se detiene a los 8 minutos o a las 160 acciones, y hasta 20 capturas por sesión. La cobertura siempre es parcial.
+- `max_screens` admite cualquier número entero desde 1: el recorrido se para justo ahí, cuando no queda nada que explorar o tras 8 minutos o 160 acciones seguidas sin una pantalla nueva. La sesión manual (`observe`) no tiene máximo. La cobertura siempre es parcial.
 
 ## Sin MCP
 

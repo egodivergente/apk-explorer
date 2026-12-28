@@ -81,7 +81,7 @@ public class ComparisonPlanTest {
     }
 
     @Test public void truncatedRoutesPairOnlyTheVerifiablePrefix()throws Exception{
-        JSONArray kept=new JSONArray();for(int i=0;i<ActionPolicy.MAX_ROUTE_STEPS;i++)kept.put(new JSONObject().put("kind","back"));
+        JSONArray kept=new JSONArray();for(int i=0;i<ArchiveValidator.LEGACY_ROUTE_STEPS;i++)kept.put(new JSONObject().put("kind","back"));
         JSONObject before=ArchiveFixtures.agent("com.example.app","finished_partial",kept,0,160,200).put("route_truncated",true).put("route_total_steps",230);
         before.getJSONObject("route").put("truncated",true).put("total_steps",230);
         JSONObject after=ArchiveFixtures.agent("com.example.app","finished_partial",new JSONArray(kept.toString()),0,160,200).put("route_truncated",true).put("route_total_steps",240);

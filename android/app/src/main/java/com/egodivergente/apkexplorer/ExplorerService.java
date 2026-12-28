@@ -9,7 +9,7 @@ public final class ExplorerService extends IExplorer.Stub {
     /** Read without the monitor by capture() and statusData(): a capture may wait for seconds and must never hold up stop(). */
     private volatile Engine engine;
     public ExplorerService(Context context) { this.context=context; }
-    private static boolean validRequest(String pkg,int max){return ActionPolicy.validPackage(pkg) && max>=1 && max<=20;}
+    private static boolean validRequest(String pkg,int max){return ActionPolicy.validPackage(pkg) && max>=1;}
     private static String alreadyRunning(){return Txt.t("Ya hay una sesión en marcha.","A session is already running.");}
     private static String invalidRequest(){return Txt.t("No se puede explorar esa app.","That app can't be explored.");}
     private static String noSession(){return Txt.t("Sin sesión","No session");}
@@ -28,10 +28,10 @@ public final class ExplorerService extends IExplorer.Stub {
         new Thread(engine,"explorer-resume").start();
         return Txt.t("Seguimos donde se quedó, en una pantalla virtual.","Picking up where it left off, on a virtual screen.");
     }
-    public synchronized String startObserve(String pkg,int max) {
+    public synchronized String startObserve(String pkg) {
         if(busy()) return alreadyRunning();
-        if(!validRequest(pkg,max)) return invalidRequest();
-        engine=Engine.observe(context,pkg,max);
+        if(!ActionPolicy.validPackage(pkg)) return invalidRequest();
+        engine=Engine.observe(context,pkg);
         new Thread(engine,"explorer-observe").start();
         return Txt.t("Abre la app y pulsa Capturar en cada pantalla.","Open the app and tap Capture on each screen.");
     }
@@ -48,7 +48,7 @@ public final class ExplorerService extends IExplorer.Stub {
     public String watch() { Engine e=engine; return e==null ? "{}" : e.watch(); }
     public ParcelFileDescriptor receiveVideo(String about) { Engine e=engine; return e==null ? null : e.receiveVideo(about); }
     public String videoResult() { Engine e=engine; return e==null ? Engine.refused(Txt.t("no hay ninguna sesión en marcha","no session is running")) : e.videoResult(); }
-    /** "paquete|resumen" of the latest unfinished audit, or "". */
+    /** "paquete|resumen|capturas|máximo" of the latest unfinished audit, or "". */
     public synchronized String resumable() {
         if(busy()) return "";
         String pkg=Engine.lastResumablePackage();
@@ -64,7 +64,7 @@ public final class ExplorerService extends IExplorer.Stub {
         if(busy())return alreadyRunning();
         try {
             String pkg=ActionPolicy.parsePlan(plan,null).getString("package");
-            engine=new Engine(context,pkg,20,plan);
+            engine=new Engine(context,pkg,plan);
             new Thread(engine,"explorer-replay").start();
             return Txt.t("Repitiendo el recorrido guardado…","Repeating the saved run…");
         }catch(Exception e){return Txt.t("No se puede repetir: ","It can't be repeated: ")+e.getMessage();}

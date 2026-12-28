@@ -34,7 +34,7 @@ final class ExplorerUi {
     /** Everything the screen shows; the activity owns it and draws again when it changes. */
     static final class State {
         String page="explore", pkg="", resumeInfo="", mode="", message="";
-        int limit=12, scroll;
+        int limit=CaptureLimit.INITIAL, scroll;
         /** Whether Android lets the capture button float, and whether the person chose to go without it. */
         boolean active, floating, declined;
         Link link=Link.OPEN;
@@ -115,25 +115,37 @@ final class ExplorerUi {
         Button choose=button(app,s.pkg.isEmpty()?str(R.string.choose_app):name(s.pkg),false,this::chooseApp);
         choose.setBackground(touchable(GalleryView.RAISED,18));choose.setEnabled(!s.active);
         choose.setContentDescription(str(R.string.choose_app_state,s.pkg.isEmpty()?str(R.string.none_chosen):name(s.pkg)));
-        gap(root,18);text(root,str(R.string.capture_limit),15,Color.WHITE);
-        limits(root);
-        gap(root,8);
+        gap(root,18);
         if(s.active){text(root,"observe".equals(s.mode)?str(s.floating?R.string.active_observe:R.string.active_observe_notification,name(s.pkg)):str(R.string.active_auto),16,MUTED);return;}
         if(s.link!=Link.READY){connection(root);return;}
         button(root,str(R.string.observe_only),true,()->{if(s.pkg.isEmpty())chooseApp();else events.start(true);});
         text(root,str(s.declined?R.string.observe_hint_notification:R.string.observe_hint),14,MUTED);
-        button(root,str(R.string.auto_run),false,()->{if(s.pkg.isEmpty())chooseApp();else events.start(false);});
-        if(s.resumeInfo.contains("|"))button(root,str(R.string.resume_run,name(s.resumeInfo.split("\\|",2)[0])),false,events::resume);
-    }
-    private void limits(LinearLayout root){
-        RadioGroup levels=new RadioGroup(a);levels.setOrientation(LinearLayout.HORIZONTAL);levels.setBackground(shape(SURFACE,18));levels.setPadding(dp(4),dp(4),dp(4),dp(4));
-        LinearLayout.LayoutParams group=new LinearLayout.LayoutParams(-1,-2);group.topMargin=dp(4);root.addView(levels,group);
-        for(int count:new int[]{6,12,20}){
-            boolean on=s.limit==count;
-            RadioButton option=new RadioButton(a);option.setText(String.valueOf(count));option.setTextSize(15);option.setTypeface(medium());option.setGravity(Gravity.CENTER);option.setButtonDrawable(null);
-            option.setTextColor(on?BG:MUTED);option.setBackground(touchable(on?ACCENT:SURFACE,14));option.setChecked(on);option.setEnabled(!s.active);option.setContentDescription(captures(count));option.setMinimumHeight(dp(48));
-            levels.addView(option,new RadioGroup.LayoutParams(0,-2,1));option.setOnClickListener(v->{if(s.active||on)return;tick(v);events.limit(count);});
+        button(root,str(R.string.auto_run),false,()->{if(s.pkg.isEmpty())chooseApp();else askLimit(str(R.string.auto_run),R.string.start_run,s.limit,0,n->{events.limit(n);events.start(false);});});
+        String[] left=s.resumeInfo.split("\\|");
+        if(left.length>1){
+            String title=str(R.string.resume_run,name(left[0]));int kept=left.length>2?number(left[2]):0,most=left.length>3?number(left[3]):0;
+            button(root,title,false,()->askLimit(title,R.string.resume_action,most>kept?most:kept+Math.max(1,s.limit),kept,n->{events.limit(n);events.resume();}));
         }
+    }
+    private static int number(String text){try{return Math.max(0,Integer.parseInt(text));}catch(NumberFormatException e){return 0;}}
+    /** The maximum of an automatic run, written by hand: whatever is not valid is said, never corrected. {@code kept}: captures a resumed session already has. */
+    private void askLimit(String title,int action,int initial,int kept,java.util.function.IntConsumer go){
+        LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(24),dp(12),dp(24),0);
+        text(box,kept>0?str(R.string.limit_label_resume,kept):str(R.string.limit_label),15,Color.WHITE);
+        EditText field=new EditText(a);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);field.setSingleLine(true);field.setText(String.valueOf(initial));field.setSelectAllOnFocus(true);field.setTextSize(20);
+        field.setTextColor(Color.WHITE);field.setBackground(shape(GalleryView.RAISED,16));field.setPadding(dp(16),dp(12),dp(16),dp(12));field.setMinHeight(dp(56));field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        field.setContentDescription(str(R.string.limit_label));
+        LinearLayout.LayoutParams wide=new LinearLayout.LayoutParams(-1,-2);wide.topMargin=dp(8);box.addView(field,wide);
+        TextView wrong=text(box,"",14,GalleryView.ERROR);wrong.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        text(box,str(R.string.limit_hint),13,MUTED);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(title).setView(box).setPositiveButton(action,null).setNegativeButton(R.string.cancel,null).create();
+        Runnable check=()->{String why=CaptureLimit.problem(field.getText().toString(),kept);wrong.setText(why);wrong.setVisibility(why.isEmpty()?View.GONE:View.VISIBLE);};
+        Runnable accept=()->{check.run();if(wrong.getVisibility()==View.VISIBLE)return;int n=CaptureLimit.value(field.getText().toString());dialog.dismiss();go.accept(n);};
+        field.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence c,int x,int y,int z){}public void onTextChanged(CharSequence c,int x,int y,int z){}public void afterTextChanged(android.text.Editable e){check.run();}});
+        field.setOnEditorActionListener((v,id,e)->{accept.run();return true;});
+        dialog.setOnShowListener(d->{check.run();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->accept.run());field.requestFocus();});
+        Window w=dialog.getWindow();if(w!=null)w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.show();
     }
     /** First steps with Shizuku, one at a time: install, start, allow, connect. */
     private void connection(LinearLayout root){

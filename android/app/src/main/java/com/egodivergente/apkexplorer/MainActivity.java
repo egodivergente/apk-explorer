@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
     private final ExplorerUi.State s=new ExplorerUi.State();
     private volatile IExplorer service;
     /** Shizuku keeps an engine of the same version alive across updates, so it moves whenever the engine or its interface does. */
-    private static final int ENGINE_VERSION=BuildConfig.VERSION_CODE*100+1;
+    private static final int ENGINE_VERSION=BuildConfig.VERSION_CODE*100+2;
     private ExplorerUi screen;
     private SessionStore store;
     private String drawnPage="", engineMessage="", finishedId="", currentSession="", pendingArchiveId="", pendingMode="";
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
         Shizuku.addRequestPermissionResultListener(permission);
         store=SessionStore.forFiles(getFilesDir());
         s.pkg=getPreferences(0).getString("package","");if(!s.pkg.isEmpty()&&!installed(s.pkg))s.pkg="";
-        s.limit=getPreferences(0).getInt("limit",12);
+        s.limit=CaptureLimit.stored(getPreferences(0).getInt("limit",CaptureLimit.INITIAL));
         if(state!=null){s.page=state.getString("page","explore");pendingArchiveId=state.getString("archive","");finishedId=state.getString("finished","");pendingMode=state.getString("pending","");exportFile=exportTemp(state.getString("export",""));}
         home();
         final String restoreId=pendingArchiveId;
@@ -133,7 +133,7 @@ public final class MainActivity extends Activity {
     private final ExplorerUi.Events events=new ExplorerUi.Events(){
         public void navigate(String page){go(page);}
         public void choose(String pkg){s.pkg=pkg;getPreferences(0).edit().putString("package",pkg).apply();home();}
-        public void limit(int n){s.limit=n;getPreferences(0).edit().putInt("limit",n).apply();home();}
+        public void limit(int n){s.limit=n;getPreferences(0).edit().putInt("limit",n).apply();}
         public void connect(){MainActivity.this.connect();}
         public void start(boolean manual){begin(manual?"observe":"explore");}
         public void repeat(){begin("replay");}
@@ -206,7 +206,7 @@ public final class MainActivity extends Activity {
     private void startMode(String mode){
         final String pkg=s.pkg;final int count=s.limit;
         launch(mode,getString(R.string.preparing),e->{
-            if(mode.equals("observe"))return e.startObserve(pkg,count);
+            if(mode.equals("observe"))return e.startObserve(pkg);
             if(mode.equals("explore"))return e.start(pkg,count);
             File ref=store.reference();if(ref==null)throw new IOException(getString(R.string.no_reference));
             return e.replay(readReplayRoute(ref));
@@ -248,11 +248,16 @@ public final class MainActivity extends Activity {
         if(!check.optBoolean("route_ok"))throw new IOException(getString(R.string.reference_no_route));
         try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(ref)){
             java.util.zip.ZipEntry entry=zip.getEntry("route.json");if(entry==null)throw new IOException(getString(R.string.reference_no_route));
-            String plan;try(InputStream in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(1000001);if(bytes.length>1000000)throw new IOException(getString(R.string.reference_no_route));plan=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
+            String plan;try(InputStream in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(ActionPolicy.MAX_JSON_BYTES+1);if(bytes.length>ActionPolicy.MAX_JSON_BYTES)throw new IOException(getString(R.string.reference_no_route));plan=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
             JSONObject route=ArchiveValidator.validateRoute(plan);if(!route.optBoolean("ok"))throw new IOException(route.getJSONArray("errors").optString(0,getString(R.string.reference_no_route)));
-            entry=zip.getEntry("agent.json");if(entry==null)return plan;
-            try(InputStream in=zip.getInputStream(entry)){return ActionPolicy.withCaptureSteps(new JSONObject(plan),new JSONObject(new String(in.readNBytes(1000001),java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("states")).toString();}
+            entry=zip.getEntry("agent.json");if(entry==null)return sendable(new JSONObject(plan));
+            try(InputStream in=zip.getInputStream(entry)){return sendable(ActionPolicy.withCaptureSteps(new JSONObject(plan),new JSONObject(new String(in.readNBytes(ActionPolicy.MAX_JSON_BYTES),java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("states")));}
         }
+    }
+
+    /** Android moves at most 1 MB between processes in one go, and text takes two bytes a letter. */
+    private String sendable(JSONObject plan)throws IOException{
+        String text=plan.toString();if(text.length()>450_000)throw new IOException(getString(R.string.reference_too_long));return text;
     }
 
     // ---------- following the engine ----------

@@ -48,11 +48,12 @@ public final class Engine implements Runnable {
     /** Frame of every capture, hierarchy and threshold; the virtual display is drawn at the density of the main one. */
     static final int W=720, H=1600, DPI=320;
     static final long CAPTURE_WAIT_MS=6000, CAPTURE_ANSWER_MS=20000, VANISH_MS=700;
-    static final long SESSION_MS=8*60*1000L, SETTLE_MAX_MS=7000, SETTLE_LOADING_MS=6500;
-    static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
-    static final long DISK_LIMIT=60L*1024*1024;
-    /** Manual sessions also hold long captures and videos; the whole archive must stay within {@link ArchiveValidator#MAX_TOTAL_BYTES}. */
-    static final long OBSERVE_DISK_LIMIT=170L*1024*1024;
+    static final long SETTLE_MAX_MS=7000, SETTLE_LOADING_MS=6500;
+    static final int MAX_EXITS=5;
+    /** Repeating a route has a known length: this much per step, and never less than the first figure. */
+    static final long REPLAY_MS=8*60*1000L, REPLAY_STEP_MS=20000L;
+    /** There is no fixed size for a session: it ends where the phone, or the archive the app can open again, does. */
+    static final long FREE_RESERVE=200L*1024*1024, SESSION_BYTES=ArchiveValidator.MAX_TOTAL_BYTES-64L*1024*1024;
     static final long LONG_ANSWER_MS=200000, LONG_MS=150000, STEP_SETTLE_MS=3500;
     static final int LONG_BYTES=14*1024*1024, LONG_ROWS=20000, LONG_STEPS=60, LONG_TREE=2*1024*1024;
     static final String ROOT="/data/local/tmp/apk-explorer";
@@ -65,6 +66,7 @@ public final class Engine implements Runnable {
 
     private final Context context;
     private final String pkg;
+    /** Captures to keep at most in the whole session, resumed or not; 0 in manual sessions, which have no maximum. */
     private final int limit;
     private final boolean resume;
     private boolean observe;
@@ -120,9 +122,9 @@ public final class Engine implements Runnable {
         /** When it was looked at, what its text fields hold (only to leave it out of the log) and how the log sees it. */
         long from,at; final List<String> typed=new ArrayList<>(); InteractionLook look;
     }
-    /** The session reached DISK_LIMIT: nothing else can be captured. */
+    /** There is no room for this piece. What was saved stays; a smaller one may still fit. */
     private static final class DiskFull extends IOException {
-        DiskFull(){super(Txt.t("Límite de espacio de capturas alcanzado","The space limit for captures was reached"));}
+        DiskFull(){super(Txt.t("no queda espacio suficiente en el móvil para guardarla","there is not enough space left on the phone to save it"));}
     }
     private static final class CaptureRequest {
         final long at=System.currentTimeMillis();
@@ -141,15 +143,15 @@ public final class Engine implements Runnable {
         dir=new File(ROOT+"/"+packageName+"/"+folder("explore"));
         sessionId="explore-"+System.currentTimeMillis();
     }
-    private Engine(Context ctx,String packageName,int max,String id,boolean observeOnly){
-        context=ctx;pkg=packageName;limit=max;resume=false;observe=observeOnly;sessionId=id;
+    private Engine(Context ctx,String packageName,String id,boolean observeOnly){
+        context=ctx;pkg=packageName;limit=0;resume=false;observe=observeOnly;sessionId=id;
         dir=new File(ROOT+"/"+packageName+"/"+folder("observe"));
         status=Txt.t("Preparando observación…","Preparing to observe…");
     }
     /** Manual observation of the physical display: nothing is opened, restarted or pressed. */
-    public static Engine observe(Context ctx,String packageName,int max){return new Engine(ctx,packageName,max,"observe-"+System.currentTimeMillis(),true);}
-    public Engine(Context ctx,String packageName,int max,String plan)throws Exception {
-        context=ctx;pkg=packageName;limit=max;resume=false;
+    public static Engine observe(Context ctx,String packageName){return new Engine(ctx,packageName,"observe-"+System.currentTimeMillis(),true);}
+    public Engine(Context ctx,String packageName,String plan)throws Exception {
+        context=ctx;pkg=packageName;limit=0;resume=false;
         dir=new File(ROOT+"/"+packageName+"/"+folder("replay"));
         sessionId="replay-"+System.currentTimeMillis();
         try{replay=ActionPolicy.parsePlan(plan,pkg);}catch(IllegalArgumentException e){throw new IOException(e.getMessage());}
@@ -171,7 +173,7 @@ public final class Engine implements Runnable {
         return AuditReport.statusJson(sessionId,st,mode(),pkg,status,shownCaptures,shownActions,limit,reason,lastCapture);
     }
 
-    /** Package name of an interrupted session that can be resumed, or "". */
+    /** What an interrupted session has, for people, then how many captures it holds and the maximum it had, or "". */
     public static String resumable(String packageName){
         try{
             File f=new File(ROOT+"/"+packageName+"/session/session.json");
@@ -179,7 +181,7 @@ public final class Engine implements Runnable {
             JSONObject o=new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8));
             if(o.optBoolean("complete"))return "";
             ExplorationModel m=ExplorationModel.fromJson(o.getJSONObject("model"));
-            return Txt.captures(m.capturedCount())+" · "+Txt.actions(m.pendingCount())+(m.pendingCount()==1?Txt.t(" pendiente"," pending"):Txt.t(" pendientes"," pending"));
+            return Txt.captures(m.capturedCount())+" · "+Txt.actions(m.pendingCount())+(m.pendingCount()==1?Txt.t(" pendiente"," pending"):Txt.t(" pendientes"," pending"))+"|"+m.capturedCount()+"|"+o.optInt("max");
         }catch(Exception e){return "";}
     }
     /** Package of the most recent unfinished session on disk, or "". */
@@ -286,7 +288,7 @@ public final class Engine implements Runnable {
             int level=android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK|android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP;
             android.os.PowerManager.WakeLock w=(android.os.PowerManager.WakeLock)m.invoke(pm,level,"apkexplorer:virtual-display",displayId);
             w.setReferenceCounted(false);
-            w.acquire(SESSION_MS+60000L);
+            w.acquire(RunBudget.STALL_MS+60000L);
             return w;
         }catch(Throwable e){
             System.err.println(Txt.t("La pantalla virtual no se puede mantener encendida: ","The virtual display cannot be kept on: ")+e);
@@ -657,14 +659,17 @@ public final class Engine implements Runnable {
     // ---------- storage ----------
     private void write(String name,byte[] bytes)throws IOException{
         File f=new File(dir,name);File parent=f.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+parent);
-        if(diskBytes+bytes.length>diskLimit())throw new DiskFull();
+        room(bytes.length);
         // Readers (an agent asking for a capture while the session runs) never see half a file.
         File tmp=new File(dir,name+".tmp");
         try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);}
         if(!tmp.renameTo(f)){tmp.delete();throw new IOException(Txt.t("No se pudo guardar ","Could not save ")+name);}
         diskBytes+=bytes.length;
     }
-    private long diskLimit(){return observe?OBSERVE_DISK_LIMIT:DISK_LIMIT;}
+    private void room(long more)throws DiskFull{if(!fits(more))throw new DiskFull();}
+    private boolean fits(long more){return fits(diskBytes,more,dir.getUsableSpace());}
+    /** The app keeps its own copy and exporting makes one more, so room is left for both before saving anything else. */
+    static boolean fits(long used,long more,long free){return used+more<=SESSION_BYTES&&free-more>=FREE_RESERVE+2*(used+more);}
     /** Name of the next capture, without extension: numbered, so it is never the name of another one. */
     private String nextStem(ExplorationModel.Screen s){
         return String.format(Locale.ROOT,"screens/%s/%03d-%s",ExplorationModel.slug(s.section),model.capturedCount()+1,ExplorationModel.slug(s.title));
@@ -679,7 +684,7 @@ public final class Engine implements Runnable {
     }
     private void save(boolean complete){
         try{
-            JSONObject o=new JSONObject().put("package",pkg).put("model",model.toJson()).put("route",route).put("complete",complete)
+            JSONObject o=new JSONObject().put("package",pkg).put("model",model.toJson()).put("route",route).put("complete",complete).put("max",limit)
                 .put("elapsed_ms",elapsedBefore+System.currentTimeMillis()-startedAt).put("capture_step",new JSONObject(captureStep))
                 .put("component",component).put("interactions",log.saved(pkg));
             File tmp=new File(dir,"session.tmp");
@@ -710,6 +715,7 @@ public final class Engine implements Runnable {
         if(steps!=null)for(Iterator<String> it=steps.keys();it.hasNext();){String k=it.next();captureStep.put(k,steps.getInt(k));}
         diskBytes=sizeOf(new File(dir,"screens"));
         log.restore(o.optJSONObject("interactions"));
+        model.deepen(ExplorationModel.depthFor(limit));
         report.put("resumed",true);
     }
     private static long sizeOf(File f){
@@ -831,9 +837,11 @@ public final class Engine implements Runnable {
 
     private String runExplore()throws Exception{
         String result="finished_partial";
-        long deadline=System.currentTimeMillis()+SESSION_MS;
-        int ceiling=model.capturedCount()+limit;
+        // The maximum is for the whole session, so resuming one goes on up to the same figure.
         int actionsAtStart=model.actionsDone;
+        RunBudget budget=new RunBudget(limit,System.currentTimeMillis(),actionsAtStart);
+        model.maxDepth=Math.max(model.maxDepth,ExplorationModel.depthFor(limit));
+        if(budget.full(model.capturedCount())){resultReason=budget.fullReason();model.stopReason=resultReason;return result;}
         Thread.sleep(1200);
         if(resume&&!model.screens.isEmpty()){
             long at=clock();
@@ -845,8 +853,9 @@ public final class Engine implements Runnable {
         judge(obs);
         int recoveries=0,exits=0;
         loop:
-        while(!stop&&System.currentTimeMillis()<deadline){
-            if(model.actionsDone-actionsAtStart>=MAX_ACTIONS){resultReason=Txt.t("límite de acciones (","action limit (")+MAX_ACTIONS+")";break;}
+        while(!stop){
+            String stalled=budget.stalled(System.currentTimeMillis(),model.actionsDone);
+            if(!stalled.isEmpty()){resultReason=stalled;break;}
             if(!obs.owned){
                 if(!obs.foreignPkg.isEmpty()&&!obs.foreignPkg.equals(NO_WINDOWS)){
                     String who=obs.foreignPkg;
@@ -868,11 +877,13 @@ public final class Engine implements Runnable {
             ExplorationModel.Seen seen=model.observe(obs.sig,obs.hash,obs.cands,obs.title,obs.looseTitle,obs.heading,obs.section);
             if(seen.isNew){
                 try{capture(obs,seen.screen);}catch(IOException e){model.error(Txt.t("Captura no guardada: ","Capture not saved: ")+human(e),seen.screen.id);resultReason=human(e);break;}
+                budget.newScreen(System.currentTimeMillis(),model.actionsDone);recoveries=0;exits=0;
+                if(awake!=null)awake.acquire(RunBudget.STALL_MS+60000L);
             }
             save(false);
             shownCaptures=model.capturedCount();shownActions=model.actionsDone;
-            status=Txt.t("Explorando","Exploring")+" · "+Txt.captures(model.capturedCount())+" · "+Txt.actions(model.actionsDone);
-            if(model.capturedCount()>=ceiling){resultReason=Txt.t("límite de capturas (","capture limit (")+limit+")";break;}
+            status=Txt.t("Explorando","Exploring")+" · "+model.capturedCount()+"/"+limit+" "+Txt.t("capturas","captures")+" · "+Txt.actions(model.actionsDone);
+            if(budget.full(model.capturedCount())){resultReason=budget.fullReason();break;}
             ExplorationModel.Decision d=model.next(obs.cands);
             if(d.type==ExplorationModel.Decision.Type.STOP){
                 resultReason=d.reason;
@@ -914,7 +925,6 @@ public final class Engine implements Runnable {
             if(before.bitmap!=null&&before.bitmap!=obs.bitmap&&!before.bitmap.isRecycled())before.bitmap.recycle();
         }
         if(stop)result="stopped";
-        if(resultReason.isEmpty()&&System.currentTimeMillis()>=deadline)resultReason=Txt.t("tiempo máximo de sesión","session time limit");
         if(resultReason.isEmpty()&&stop)resultReason=Txt.t("detenido por la persona","stopped by the person");
         model.stopReason=resultReason;
         if(obs!=null&&obs.bitmap!=null&&!obs.bitmap.isRecycled())obs.bitmap.recycle();
@@ -930,7 +940,7 @@ public final class Engine implements Runnable {
         JSONArray steps=replay.getJSONArray("steps");
         TreeSet<Integer> keep=ActionPolicy.captureSteps(replay);
         int last=keep.last();
-        long deadline=System.currentTimeMillis()+SESSION_MS;
+        long deadline=System.currentTimeMillis()+Math.max(REPLAY_MS,last*REPLAY_STEP_MS);
         Obs obs=settleApp(1200);
         int count=0;
         // The control that led to the screen, as it reads there: the route only keeps it in lower case.
@@ -984,13 +994,14 @@ public final class Engine implements Runnable {
                 }
             }
             log.act(did,control,was,at);
-            route.put(step);count++;opener=pressed;
+            route.put(step);count++;opener=pressed;if(awake!=null)awake.acquire(RunBudget.STALL_MS+60000L);
             Obs before=obs;
             obs=settleAfter(before,kind.equals("restart")?1500:300);
             judge(obs);
             if(before.bitmap!=null&&before.bitmap!=obs.bitmap&&!before.bitmap.isRecycled())before.bitmap.recycle();
         }
         if(stop)result="stopped";
+        else if(result.equals("finished_partial")&&resultReason.isEmpty())resultReason=Txt.t("tiempo máximo para repetir este recorrido","time limit to repeat this run");
         if(obs!=null&&obs.bitmap!=null&&!obs.bitmap.isRecycled())obs.bitmap.recycle();
         return result;
     }
@@ -1036,7 +1047,7 @@ public final class Engine implements Runnable {
     }
     private void waitingStatus(){
         state="waiting";shownCaptures=model.capturedCount();
-        status=Txt.t("Observando","Observing")+" · "+model.capturedCount()+"/"+limit+" · "+Txt.t("abre ","open ")+appName(pkg)+Txt.t(" y captura cuando quieras"," and capture when you like");
+        status=Txt.t("Observando","Observing")+" · "+Txt.captures(model.capturedCount())+" · "+Txt.t("abre ","open ")+appName(pkg)+Txt.t(" y captura cuando quieras"," and capture when you like");
     }
     private String runObserve()throws Exception{
         waitingStatus();
@@ -1048,15 +1059,13 @@ public final class Engine implements Runnable {
             }
             if(stop||r==null)break;
             state="running";status=Txt.t("Capturando…","Capturing…");
-            String answer;boolean fatal=false;
+            String answer;
             try{synchronized(lookLock){answer=r.clip!=null?keepVideo(r):r.scroll?captureLong(r):captureOnRequest(r);}}
-            catch(IOException e){answer=refused(human(e));model.error(answer,model.current);fatal=e instanceof DiskFull;if(fatal)resultReason=human(e);}
+            catch(IOException e){answer=refused(human(e));model.error(answer,model.current);}
             if(isRefusal(answer))captureRejected++;
             lastCapture=answer;shownCaptures=model.capturedCount();
             synchronized(captureLock){if(pendingCapture==r)pendingCapture=null;}
             r.result=answer;r.done.countDown();
-            if(fatal)break;
-            if(model.capturedCount()>=limit){resultReason=Txt.t("límite de capturas (","capture limit (")+limit+")";break;}
             waitingStatus();
         }
         if(resultReason.isEmpty()&&stop)resultReason=Txt.t("observación terminada por la persona","observing ended by the person");
@@ -1077,7 +1086,7 @@ public final class Engine implements Runnable {
             return captured(s,"");
         }finally{recycle(o);}
     }
-    private String captured(ExplorationModel.Screen s,String more){return Txt.t(CAPTURED_ES,CAPTURED_EN)+model.capturedCount()+"/"+limit+" · "+s.title+(more.isEmpty()?"":" · "+more);}
+    private String captured(ExplorationModel.Screen s,String more){return Txt.t(CAPTURED_ES,CAPTURED_EN)+model.capturedCount()+" · "+s.title+(more.isEmpty()?"":" · "+more);}
     private JSONObject describe(ExplorationModel.Screen s,CaptureRequest r,Obs o,String kind)throws JSONException{
         JSONObject d=new JSONObject().put("capture_index",model.capturedCount()).put("capture_mode","manual").put("kind",kind)
             .put("requested_at_ms",r.at-startedAt).put("captured_at_ms",System.currentTimeMillis()-startedAt);
@@ -1290,7 +1299,7 @@ public final class Engine implements Runnable {
                     while(!stop&&!r.end&&System.currentTimeMillis()<shown&&!ActionPolicy.ownOverlay(currentWindows(),BuildConfig.APPLICATION_ID))Thread.sleep(100);
                     while(true){
                         if(stop||r.end||r.abandoned){code="person";ended=Txt.t("detenida por ti","stopped by you");break;}
-                        if(done>=LONG_STEPS||System.currentTimeMillis()>until||png.bytes()>LONG_BYTES||tree.length()>LONG_TREE||diskBytes+png.bytes()+2L*LONG_BYTES>diskLimit()){code="limit";ended=Txt.t("hasta el límite de tamaño","up to the size limit");break;}
+                        if(done>=LONG_STEPS||System.currentTimeMillis()>until||png.bytes()>LONG_BYTES||tree.length()>LONG_TREE||!fits(png.bytes()+2L*LONG_BYTES)){code="limit";ended=Txt.t("hasta el límite de tamaño","up to the size limit");break;}
                         UiNode box=ActionPolicy.scroller(last.top,last.w,last.h);
                         int clear=ActionPolicy.ownOverlayBottom(currentWindows(),BuildConfig.APPLICATION_ID);
                         int[] drag=box==null?null:ActionPolicy.scrollDrag(last.top,box,last.w,last.h,clear);
@@ -1325,7 +1334,7 @@ public final class Engine implements Runnable {
                 image.finish();png.finish();
                 pieces=image.pieces();width=png.width();height=png.height();
             }
-            if(diskBytes+tmp.length()>diskLimit())throw new DiskFull();
+            room(tmp.length());
             s=model.manual(first.sig,first.hash,first.cands,first.title,first.looseTitle,first.heading,first.section);
             String stem=nextStem(s);
             write(stem+".xml",("<hierarchy display-id=\"0\">"+tree+"</hierarchy>").getBytes(StandardCharsets.UTF_8));
@@ -1515,7 +1524,7 @@ public final class Engine implements Runnable {
     private String keepVideo(CaptureRequest r)throws Exception{
         captureRequests++;
         Clip c=r.clip;
-        if(diskBytes+c.poster.length()+c.video.length()>diskLimit())throw new DiskFull();
+        room(c.poster.length()+c.video.length());
         Bitmap cover=android.graphics.BitmapFactory.decodeFile(c.poster.getPath());
         if(cover==null)return refused(Txt.t("el vídeo no tiene ninguna imagen válida","the video has no valid image"));
         int[] thumb=thumb(cover);cover.recycle();
@@ -1670,7 +1679,7 @@ public final class Engine implements Runnable {
         Context ctx=(Context)activityThread.getClass().getMethod("getSystemContext").invoke(activityThread);
         Engine e;
         if(args.length>3&&args[3].equals("resume"))e=new Engine(ctx,args[0],Integer.parseInt(args[1]),true);
-        else if(args.length>3)e=new Engine(ctx,args[0],Integer.parseInt(args[1]),new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[3])),StandardCharsets.UTF_8));
+        else if(args.length>3)e=new Engine(ctx,args[0],new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[3])),StandardCharsets.UTF_8));
         else e=new Engine(ctx,args[0],Integer.parseInt(args[1]));
         // One-shot runs from a computer (explorer.py --inspect, replay_capture.py): the archive is what they keep, so the
         // working folder is apart from the app's and the agents' and goes away once the archive is written.

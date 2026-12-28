@@ -9,7 +9,7 @@ interface IExplorer {
     String replay(String plan) = 4;
     String resume(String packageName, int maxScreens) = 5;
     String resumable() = 6;
-    String startObserve(String packageName, int maxScreens) = 7;
+    String startObserve(String packageName) = 7;
     String capture() = 8;
     String statusData() = 9;
     void language(String tag) = 10;

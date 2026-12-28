@@ -107,7 +107,7 @@ public class ArchiveValidatorTest {
         for(int i=0;i<ArchiveValidator.MAX_ROUTE_STEPS;i++)steps.put(new JSONObject().put("kind","back"));
         JSONObject ok=ArchiveValidator.validateRoute(ArchiveFixtures.route("com.example.app",steps).toString());
         assertTrue(ok.toString(),ok.getBoolean("ok"));
-        assertEquals(160,ok.getInt("steps"));
+        assertEquals(ArchiveValidator.MAX_ROUTE_STEPS,ok.getInt("steps"));
         steps.put(new JSONObject().put("kind","back"));
         assertFalse(ArchiveValidator.validateRoute(ArchiveFixtures.route("com.example.app",steps).toString()).getBoolean("ok"));
         assertFalse(ArchiveValidator.validateRoute(ArchiveFixtures.route("com.example.app",new JSONArray()).toString()).getBoolean("ok"));
@@ -132,7 +132,7 @@ public class ArchiveValidatorTest {
 
     /** Shaped like Engine.generated() after a resumed session whose route grew to 230 steps. */
     private static JSONObject longSession(boolean marker,Integer total,int... routeSteps)throws JSONException{
-        JSONObject agent=ArchiveFixtures.agent("com.example.app","finished_partial",backs(ArchiveValidator.MAX_ROUTE_STEPS),routeSteps).put("route_truncated",true);
+        JSONObject agent=ArchiveFixtures.agent("com.example.app","finished_partial",backs(ArchiveValidator.LEGACY_ROUTE_STEPS),routeSteps).put("route_truncated",true);
         if(total!=null)agent.put("route_total_steps",total);
         if(marker)agent.getJSONObject("route").put("truncated",true).put("total_steps",total);
         return agent;
@@ -159,7 +159,7 @@ public class ArchiveValidatorTest {
 
     @Test public void routeStepsBeyondTheRealTotalOrWithoutTruncationAreRejected()throws Exception{
         assertFalse(check(ArchiveFixtures.entries(longSession(true,230,0,231))).getBoolean("ok"));
-        assertFalse(check(ArchiveFixtures.entries(ArchiveFixtures.agent("com.example.app","finished_partial",backs(3),0,161))).getBoolean("ok"));
+        assertFalse(check(ArchiveFixtures.entries(ArchiveFixtures.agent("com.example.app","finished_partial",backs(3),0,4))).getBoolean("ok"));
         JSONObject incoherent=ArchiveFixtures.agent("com.example.app","finished_partial",backs(3),0).put("route_total_steps",200);
         assertFalse(check(ArchiveFixtures.entries(incoherent)).getBoolean("ok"));
         JSONObject shortTotal=ArchiveFixtures.agent("com.example.app","finished_partial",backs(3),0,3).put("route_total_steps",3).put("route_truncated",false);
@@ -168,7 +168,7 @@ public class ArchiveValidatorTest {
     }
 
     @Test public void truncatedRouteFileCannotBeReplayed()throws Exception{
-        JSONObject route=ArchiveFixtures.route("com.example.app",backs(ArchiveValidator.MAX_ROUTE_STEPS)).put("truncated",true).put("total_steps",230);
+        JSONObject route=ArchiveFixtures.route("com.example.app",backs(ArchiveValidator.LEGACY_ROUTE_STEPS)).put("truncated",true).put("total_steps",230);
         JSONObject r=ArchiveValidator.validateRoute(route.toString());
         assertFalse(r.getBoolean("ok"));
         assertTrue(r.getBoolean("truncated"));

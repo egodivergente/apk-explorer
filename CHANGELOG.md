@@ -15,6 +15,7 @@ Versiones de la app Android. La herramienta de PC y el plugin para agentes se pu
   - En una sesión manual solo constan los toques que la app comunica a Android; hay apps que no comunican ninguno. No hace falta activar nada en Accesibilidad.
   - No guarda lo que escribes ni sale en la exportación sin datos técnicos. De las pantallas que dejas fuera no se dice nada.
 - El botón necesita el permiso «Mostrar sobre otras aplicaciones»; sin él, la notificación sirve para capturar y terminar, como antes, pero no hay captura larga ni vídeo.
+- **Límites según el modo.** Al capturar tú, con el botón o la notificación, no hay máximo: imágenes, capturas largas y vídeos se suman hasta que pulsas «Finalizar y guardar». En el recorrido automático escribes el máximo que quieras (8, 15, 125…) en lugar de elegir entre 6, 12 y 20, y se respeta también al reanudar y desde MCP. Si falta espacio en el móvil, se avisa y se conserva lo guardado.
 - Con el botón flotante, la app elegida se abre sola al empezar.
 - Al terminar una captura manual ya no queda la notificación, y cerrar APK Explorer desde recientes también la termina y guarda.
 - El recorrido automático ya no corta las letras de las apps hechas con React Native: la pantalla virtual usa la densidad del móvil. Las capturas siguen midiendo 720×1600.

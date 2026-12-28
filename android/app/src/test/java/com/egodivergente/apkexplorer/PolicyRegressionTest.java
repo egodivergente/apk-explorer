@@ -49,7 +49,7 @@ public class PolicyRegressionTest {
         assertEquals(small.toString(2), new String(ActionPolicy.fitting(small, "events"), java.nio.charset.StandardCharsets.UTF_8));
 
         org.json.JSONArray many = new org.json.JSONArray();
-        for (int i = 0; i < 30000; i++) many.put(new org.json.JSONObject().put("message", "Pantalla visitada número " + i));
+        for (int i = 0; i < 220000; i++) many.put(new org.json.JSONObject().put("message", "Pantalla visitada número " + i));
         org.json.JSONObject large = new org.json.JSONObject().put("screens", new org.json.JSONArray().put("s1")).put("events", many).put("edges", new org.json.JSONArray().put("e1"));
         byte[] fit = ActionPolicy.fitting(large, "events", "edges");
         assertTrue(fit.length <= ActionPolicy.MAX_JSON_BYTES);

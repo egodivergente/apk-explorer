@@ -151,9 +151,8 @@ final class AgentTools implements McpServer.Tools {
     // ---------- sessions ----------
     private Result start(boolean observe, JSONObject a) throws Exception {
         String pkg = AgentPolicy.packageArg(a);
-        int max = AgentPolicy.maxScreens(a);
         checkAllowed(pkg);
-        return launch(observe ? Engine.observe(context, pkg, max) : new Engine(context, pkg, max));
+        return launch(observe ? Engine.observe(context, pkg) : new Engine(context, pkg, AgentPolicy.maxScreens(a)));
     }
 
     private Result replay(JSONObject a) throws Exception {
@@ -178,18 +177,13 @@ final class AgentTools implements McpServer.Tools {
             plan = ActionPolicy.withCaptureSteps(parsed, report.optJSONArray("states")).toString();
         }
         String pkg;
-        int keeps;
         try {
             JSONObject parsed = ActionPolicy.parsePlan(plan, null);
             pkg = parsed.getString("package");
-            keeps = ActionPolicy.captureSteps(parsed).size();
         } catch (IllegalArgumentException e) { throw new ToolError(e.getMessage()); }
-        if (keeps > AgentPolicy.MAX_SCREENS)
-            throw new ToolError(Txt.t("Ese recorrido guardaría " + keeps + " capturas, una por paso: el route.json solo no dice qué pantallas guardó la referencia. Pasa el agent.json del ZIP exportado.",
-                    "That run would keep " + keeps + " captures, one per step: route.json alone does not say which screens the reference kept. Pass the agent.json of the exported ZIP instead."));
         checkAllowed(pkg);
         Engine e;
-        try { e = new Engine(context, pkg, AgentPolicy.MAX_SCREENS, plan); }
+        try { e = new Engine(context, pkg, plan); }
         catch (IOException ex) { throw new ToolError(ex.getMessage()); }
         return launch(e);
     }

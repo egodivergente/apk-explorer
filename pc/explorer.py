@@ -44,7 +44,7 @@ def load_settings(path=None):
             for key, default in DEFAULT_SETTINGS.items():
                 if key in stored and type(stored[key]) is type(default):
                     result[key] = stored[key]
-        if not 1 <= result["max_states"] <= 500:
+        if result["max_states"] < 1:
             result["max_states"] = 60
         if not 1 <= result["minutes"] <= 120:
             result["minutes"] = 15
@@ -725,7 +725,7 @@ def gui():
     options.pack(fill="x", pady=10)
     ttk.Label(options, text="Máx. pantallas").pack(side="left")
     limit = tk.IntVar(value=saved["max_states"])
-    ttk.Spinbox(options, from_=1, to=500, width=6, textvariable=limit).pack(side="left", padx=8)
+    ttk.Spinbox(options, from_=1, to=2 ** 31 - 1, width=6, textvariable=limit).pack(side="left", padx=8)
     ttk.Label(options, text="Minutos").pack(side="left")
     minutes = tk.IntVar(value=saved["minutes"])
     ttk.Spinbox(options, from_=1, to=120, width=6, textvariable=minutes).pack(side="left", padx=8)

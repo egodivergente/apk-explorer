@@ -148,7 +148,7 @@ Typical flow: `list_apps`, `explore`, `status` with `wait_seconds=50` until it e
 - `explore` and `replay` work with the phone screen off, because the run happens on a virtual display. If the audited app is open on the main screen, they do not start. `observe` needs the screen on and the person in front of it.
 - Agent sessions live in `/data/local/tmp/apk-explorer-agent/`, apart from the app's and from `explorer.py`'s. The 10 newest are kept; `delete_session` removes one.
 - Start the server the same way every time (ADB, or `rish` without root): as root, its folders may end up out of ADB's reach.
-- A run stops after 8 minutes or 160 actions, with up to 20 captures per session. Coverage is always partial.
+- `max_screens` takes any whole number from 1 up: the run stops exactly there, when there is nothing left to explore, or after 8 minutes or 160 actions in a row without a new screen. A manual session (`observe`) has no maximum. Coverage is always partial.
 
 ## Without MCP
 

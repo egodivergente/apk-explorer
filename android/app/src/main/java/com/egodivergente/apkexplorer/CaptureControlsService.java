@@ -18,7 +18,7 @@ import org.json.JSONObject;
 
 /**
  * Lives exactly as long as a session the person started. It owns its notification and, when capturing by hand, the floating
- * button, and it takes both away on every way out: finished by hand, limit, error, app closed or service destroyed. A video
+ * button, and it takes both away on every way out: finished by hand, error, app closed or service destroyed. A video
  * is recorded here, with the permission Android gives for it, and handed to the engine like any other capture.
  */
 public final class CaptureControlsService extends Service {
@@ -216,12 +216,6 @@ public final class CaptureControlsService extends Service {
         if(state==null){pollIn(0);return;}
         int now=state.optInt("captures");boolean captured=Engine.isCaptured(answer)&&now>before;
         count=Math.max(count,now);
-        if(captured&&now>=state.optInt("max")){
-            // Last one: its number is seen for a moment, the button takes no more touches and the session closes itself.
-            boolean seen=Settings.canDrawOverlays(this)&&showButton(CaptureOverlay.Effect.CAPTURED);
-            if(!seen||explain)say(answer);
-            pollIn(seen?CaptureOverlay.SUCCESS_MS+250:2000);return;
-        }
         if(!state.optBoolean("running")){pollIn(0);return;}
         if(Settings.canDrawOverlays(this)&&gate.show()&&showButton(captured?CaptureOverlay.Effect.CAPTURED:CaptureOverlay.Effect.REFUSED)){if(!captured||explain)overlay.say(answer);}
         else say(answer);

@@ -11,7 +11,7 @@ import org.json.*;
  */
 final class InteractionReport {
     static final String FILE = "interactions.json";
-    static final int SCHEMA = 1, MAX_INTERACTIONS = 400, MAX_STATES = 2 * MAX_INTERACTIONS + 2;
+    static final int SCHEMA = 1, MAX_INTERACTIONS = 3000, MAX_STATES = 2 * MAX_INTERACTIONS + 2;
     static final String HIDDEN = "[oculto]";
 
     static final Set<String> ACTIONS = set("pulsar", "pulsacion_larga", "desplazar", "atras", "reiniciar", "cambio");

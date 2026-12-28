@@ -25,7 +25,13 @@
     <string name="choose_app_state">Elegir una app, ahora: %1$s</string>
     <string name="none_chosen">ninguna</string>
     <string name="search_app">Buscar una app</string>
-    <string name="capture_limit">Límite de capturas</string>
+    <string name="limit_label">Máximo de capturas a guardar</string>
+    <string name="limit_label_resume">Máximo de capturas a guardar en total. La sesión ya tiene %1$d.</string>
+    <string name="limit_hint">Cualquier número entero. El recorrido termina antes si no quedan pantallas nuevas.</string>
+    <string name="start_run">Empezar</string>
+    <string name="resume_action">Seguir</string>
+    <string name="reference_too_long">Ese recorrido es demasiado largo para repetirlo de una vez.</string>
+    <string name="export_no_space">No hay espacio libre suficiente en el móvil para preparar la exportación. Libera espacio o selecciona menos capturas.</string>
     <string name="observe_only">Capturar mientras navego</string>
     <string name="observe_hint">Tú te mueves por la app y tocas el botón flotante en cada pantalla que quieras. Dos toques capturan una página larga y tres graban un vídeo. APK Explorer no pulsa nada en la app; solo la desplaza cuando pides una captura larga. Anota lo que tocas y qué pasa después, nunca lo que escribes.</string>
     <string name="observe_hint_notification">Tú te mueves por la app y eliges cada captura desde la notificación. APK Explorer no pulsa nada. Anota lo que tocas y qué pasa después, nunca lo que escribes.</string>

@@ -11,7 +11,7 @@ import org.json.JSONObject;
  * This stops an agent's mistake or an injected instruction, not someone who already has a shell on the phone.
  */
 final class AgentPolicy {
-    static final int DEFAULT_SCREENS = 12, MAX_SCREENS = 20, MAX_WAIT_SECONDS = 55;
+    static final int DEFAULT_SCREENS = 12, MAX_WAIT_SECONDS = 55;
     static final String USAGE = "apk-explorer mcp [--allow PACKAGE[,PACKAGE…]]… [--allow-any] [--lang es|en]\n"
             + "  Without --allow only debuggable apps can be explored.";
 
@@ -75,12 +75,13 @@ final class AgentPolicy {
         return p;
     }
 
+    private static String notWhole() { return Txt.t("max_screens: un entero de 1 en adelante", "max_screens: a whole number from 1 up"); }
     static int maxScreens(JSONObject a) throws McpServer.ToolError {
         if (!a.has("max_screens")) return DEFAULT_SCREENS;
         Object v = a.opt("max_screens");
-        if (!(v instanceof Number) || ((Number) v).doubleValue() != ((Number) v).intValue()) throw new McpServer.ToolError("max_screens: 1-" + MAX_SCREENS);
+        if (!(v instanceof Number) || ((Number) v).doubleValue() != ((Number) v).intValue()) throw new McpServer.ToolError(notWhole());
         int n = ((Number) v).intValue();
-        if (n < 1 || n > MAX_SCREENS) throw new McpServer.ToolError("max_screens: 1-" + MAX_SCREENS);
+        if (n < 1) throw new McpServer.ToolError(notWhole());
         return n;
     }
 

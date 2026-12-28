@@ -16,6 +16,9 @@ import zipfile
 
 import native_engine
 
+#: Same as the app.
+MAX_JSON_BYTES = 8000000
+
 
 def with_capture_steps(route, raw, report):
     """The route to push: with the steps at which the reference kept a screen, as the app does, so that
@@ -35,14 +38,14 @@ def replay(reference, output, apk, adb, serial):
         raise ValueError("Output already exists; choose a new ZIP")
     with zipfile.ZipFile(reference) as z:
         entry = z.getinfo("route.json")
-        if entry.file_size > 100000:
+        if entry.file_size > MAX_JSON_BYTES:
             raise ValueError("Route exceeds size limit")
         raw = z.read(entry)
         route = json.loads(raw)
         report = None
         if "agent.json" in z.namelist():
             agent_entry = z.getinfo("agent.json")
-            if agent_entry.file_size > 1000000:
+            if agent_entry.file_size > MAX_JSON_BYTES:
                 raise ValueError("Evidence report exceeds size limit")
             report = json.loads(z.read(agent_entry))
             if not isinstance(report, dict):
@@ -53,7 +56,7 @@ def replay(reference, output, apk, adb, serial):
     total = route.get("total_steps", len(route["steps"]))
     if (route.get("schema") != 1 or route.get("mode", "explore") != "explore"
             or route.get("truncated", False) is not False
-            or not 0 < len(route["steps"]) <= 160
+            or not 0 < len(route["steps"]) <= native_engine.MAX_ROUTE_STEPS
             or type(total) is not int or total != len(route["steps"])):
         raise ValueError("Unsupported or truncated route")
     if report is not None:
@@ -79,10 +82,10 @@ def replay(reference, output, apk, adb, serial):
                 run("push", str(apk), prefix + ".apk", timeout=90)
                 engine = prefix + ".apk"
             run("push", str(plan), prefix + ".json")
-            result = run("shell", native_engine.command(engine, "Engine", [package, "20", prefix + ".zip", prefix + ".json"]),
-                         timeout=native_engine.SESSION_TIMEOUT, check=False)
+            result = run("shell", native_engine.command(engine, "Engine", [package, "1", prefix + ".zip", prefix + ".json"]),
+                         timeout=native_engine.SESSION_TIMEOUT + 20 * len(route["steps"]), check=False)
             output.parent.mkdir(parents=True, exist_ok=True)
-            run("pull", prefix + ".zip", str(output), timeout=60)
+            run("pull", prefix + ".zip", str(output), timeout=900)
             with zipfile.ZipFile(output) as z:
                 report = json.loads(z.read("agent.json"))
             return {"zip": str(output.resolve()), "device": model,

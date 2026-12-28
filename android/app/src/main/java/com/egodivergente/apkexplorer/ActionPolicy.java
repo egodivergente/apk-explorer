@@ -91,8 +91,8 @@ public final class ActionPolicy {
     }
 
     // ---------- contract shared with the archive validator (paths and sizes of an exported ZIP) ----------
-    public static final int MAX_ROUTE_STEPS = 160;
-    public static final int MAX_JSON_BYTES = 1000000;
+    public static final int MAX_ROUTE_STEPS = 3000;
+    public static final int MAX_JSON_BYTES = 8000000;
 
     /**
      * A JSON file of the archive within {@link #MAX_JSON_BYTES}: without indentation when it is too large and then
@@ -111,7 +111,7 @@ public final class ActionPolicy {
         }
         return out.length <= MAX_JSON_BYTES ? out : null;
     }
-    private static final Pattern ENTRY = Pattern.compile("screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4}\\.(png|xml|mp4)");
+    private static final Pattern ENTRY = Pattern.compile("screens/[a-z0-9-]{1,60}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4,6}\\.(png|xml|mp4)");
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+");
 
     public static boolean validPackage(String pkg) { return pkg != null && pkg.length() <= 255 && PACKAGE.matcher(pkg).matches(); }

@@ -18,7 +18,7 @@ Before the first run, tell the person in one sentence that it uses the installed
 
 ## 2. Capture
 
-- **Automatic:** `explore(package, max_screens)`. Use 12 screens for a first look, 20 for a full review. Then `status(session_id, wait_seconds=50)` until `state` is `finished` or `error`.
+- **Automatic:** `explore(package, max_screens)`. `max_screens` is any whole number from 1 up: 12 for a first look, 40 or more for a full review. Then `status(session_id, wait_seconds=50)` until `state` is `finished` or `error`.
 - **By hand:** when a login, a payment or a form stands in the way, use `observe(package)`: the person moves through the app and you call `capture` on each screen they want.
 
 One session at a time per phone. If it is busy, wait or ask; do not stop a session you did not start.

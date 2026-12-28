@@ -25,7 +25,8 @@ public final class SessionStore {
     }
 
     /** Bump when ArchiveValidator rules change so cached verdicts are recomputed. */
-    static final int INDEX_VERSION=3;
+    static final int INDEX_VERSION=4;
+    static final long MIN_FREE_BYTES=50L*1024*1024;
     static final long MAX_IMPORT_BYTES=ArchiveValidator.MAX_TOTAL_BYTES;
     private static final Pattern ID=Pattern.compile("[0-9]{8}-[0-9]{9}-[0-9a-z]{1,8}");
     private static final String[] LEGACY={"inspection.zip","baseline.zip"};
@@ -50,8 +51,13 @@ public final class SessionStore {
         File tmp=File.createTempFile("import-",".tmp",dir);
         try{
             try(OutputStream out=new FileOutputStream(tmp)){
-                byte[] b=new byte[8192];int n;long total=0;
-                while((n=in.read(b))!=-1){total+=n;if(total>MAX_IMPORT_BYTES)throw new IOException(Txt.t("El archivo es demasiado grande.","The file is too large."));out.write(b,0,n);}
+                byte[] b=new byte[65536];int n;long total=0,checked=0;
+                while((n=in.read(b))!=-1){
+                    total+=n;
+                    if(total>checked){checked=total+16L*1024*1024;if(dir.getUsableSpace()<MIN_FREE_BYTES)throw new IOException(Txt.t("No queda espacio en el móvil para guardar esta sesión. Libera espacio y vuelve a probar.","There is no space left on the phone to save this session. Free some up and try again."));}
+                    if(total>MAX_IMPORT_BYTES)throw new IOException(Txt.t("El archivo es demasiado grande.","The file is too large."));
+                    out.write(b,0,n);
+                }
             }
             return publish(tmp);
         }finally{if(tmp.exists())tmp.delete();}

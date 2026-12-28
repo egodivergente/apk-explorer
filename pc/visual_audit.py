@@ -19,8 +19,8 @@ class Evidence:
     def __init__(self, path):
         self.zip = zipfile.ZipFile(path)
         try:
-            if sum(e.file_size for e in self.zip.infolist()) > 60 * 1024 * 1024:
-                raise ValueError("ZIP exceeds 60 MiB")
+            if sum(e.file_size for e in self.zip.infolist()) > 2000 * 1024 * 1024:
+                raise ValueError("ZIP exceeds 2000 MiB")
             self.report = json.loads(self.read("agent.json"))
             if self.report.get("schema") != 2:
                 raise ValueError("Use captures from Explorer 0.2.0 or newer")
@@ -30,7 +30,7 @@ class Evidence:
 
     def read(self, name):
         entry = self.zip.getinfo(name)
-        if entry.file_size > 15 * 1024 * 1024:
+        if entry.file_size > 48 * 1024 * 1024:
             raise ValueError("Evidence entry too large")
         return self.zip.read(entry)
 

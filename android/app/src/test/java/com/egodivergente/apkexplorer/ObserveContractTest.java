@@ -106,11 +106,11 @@ public class ObserveContractTest {
     }
 
     @Test public void routeContractSharedWithArchiveValidator() throws Exception {
-        assertEquals(160, ActionPolicy.MAX_ROUTE_STEPS);
-        assertEquals(1000000, ActionPolicy.MAX_JSON_BYTES);
-        assertEquals(160, ActionPolicy.parsePlan(plan(160, null), PKG).getJSONArray("steps").length());
+        assertEquals(ActionPolicy.MAX_ROUTE_STEPS, ArchiveValidator.MAX_ROUTE_STEPS);
+        assertEquals(ActionPolicy.MAX_JSON_BYTES, ArchiveValidator.MAX_JSON_BYTES);
+        assertEquals(ActionPolicy.MAX_ROUTE_STEPS, ActionPolicy.parsePlan(plan(ActionPolicy.MAX_ROUTE_STEPS, null), PKG).getJSONArray("steps").length());
         assertEquals(1, ActionPolicy.parsePlan(plan(1, "explore"), null).getJSONArray("steps").length());
-        for (String bad : new String[]{plan(161, null), plan(0, null), plan(3, "observe"), "{", plan(1, null).replace(PKG, "x"),
+        for (String bad : new String[]{plan(ActionPolicy.MAX_ROUTE_STEPS + 1, null), plan(0, null), plan(3, "observe"), "{", plan(1, null).replace(PKG, "x"),
                 plan(1, null).replace("back", "type"), plan(1, null).replace("\"schema\":1", "\"schema\":2")})
             try { ActionPolicy.parsePlan(bad, null); fail("accepted " + bad); } catch (IllegalArgumentException expected) {}
         try { ActionPolicy.parsePlan(plan(1, null), "com.example.other"); fail(); } catch (IllegalArgumentException expected) {}

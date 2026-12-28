@@ -20,12 +20,12 @@ import org.json.*;
 final class ExportReview {
     interface Callback { void ready(File reviewed); }
 
-    static final int MAX_ENTRIES=4000, MAX_STATES=1000, MAX_ROUTE_STEPS=ActionPolicy.MAX_ROUTE_STEPS, MAX_NAME=200;
-    static final long MAX_ENTRY_BYTES=ArchiveValidator.MAX_ENTRY_BYTES, MAX_VIDEO_BYTES=ArchiveValidator.MAX_VIDEO_BYTES, MAX_TOTAL_BYTES=190L*1024*1024, MAX_JSON_BYTES=ActionPolicy.MAX_JSON_BYTES, MAX_SOURCE_BYTES=200L*1024*1024;
+    static final int MAX_ENTRIES=ArchiveValidator.MAX_ENTRIES, MAX_STATES=ArchiveValidator.MAX_STATES, MAX_ROUTE_STEPS=ActionPolicy.MAX_ROUTE_STEPS, MAX_NAME=200;
+    static final long MAX_ENTRY_BYTES=ArchiveValidator.MAX_ENTRY_BYTES, MAX_VIDEO_BYTES=ArchiveValidator.MAX_VIDEO_BYTES, MAX_TOTAL_BYTES=ArchiveValidator.MAX_TOTAL_BYTES-10L*1024*1024, MAX_JSON_BYTES=ActionPolicy.MAX_JSON_BYTES, MAX_SOURCE_BYTES=ArchiveValidator.MAX_TOTAL_BYTES;
     static final long MAX_PIXELS=10_000_000L, MAX_LONG_PIXELS=GalleryView.MAX_PIXELS, MAX_SCAN_BYTES=2L*1024*1024;
-    private static final Pattern IMAGE=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.png|screen-[0-9]{4}\\.png");
-    private static final Pattern XML=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.xml|screen-[0-9]{4}\\.xml");
-    private static final Pattern VIDEO=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.mp4|screen-[0-9]{4}\\.mp4");
+    private static final Pattern IMAGE=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.png|screen-[0-9]{4,6}\\.png");
+    private static final Pattern XML=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.xml|screen-[0-9]{4,6}\\.xml");
+    private static final Pattern VIDEO=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.mp4|screen-[0-9]{4,6}\\.mp4");
     private static final Pattern PACKAGE=Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
     private static final Pattern TOKEN=Pattern.compile("[a-z_]{1,40}"), VERSION=Pattern.compile("[\\w .+()-]{1,64}"), ENV_TEXT=Pattern.compile("[\\w .,+()-]{0,64}");
     private static final Set<String> STATUSES=new HashSet<>(Arrays.asList("finished_partial","finished_complete","stopped","external_boundary","replay_complete","observed","error"));
@@ -79,7 +79,7 @@ final class ExportReview {
         if(states.length()>MAX_STATES)throw new IOException(Txt.t("Demasiadas pantallas en la captura.","Too many screens in the capture."));
         s.routeTruncated=agent.optBoolean("route_truncated");
         Object total=agent.opt("route_total_steps");
-        if(s.routeTruncated&&total instanceof Integer&&(Integer)total>MAX_ROUTE_STEPS)s.routeTotal=(Integer)total;
+        if(s.routeTruncated&&total instanceof Integer&&(Integer)total>ArchiveValidator.LEGACY_ROUTE_STEPS)s.routeTotal=(Integer)total;
         int stepLimit=s.routeTruncated?(s.routeTotal<0?Integer.MAX_VALUE:s.routeTotal):MAX_ROUTE_STEPS;
         Set<String> seen=new HashSet<>();
         for(int i=0;i<states.length();i++){
@@ -146,9 +146,9 @@ final class ExportReview {
             if(route.optBoolean("truncated")){
                 s.routeTruncated=true;
                 Object total=route.opt("total_steps");
-                if(s.routeTotal<0&&total instanceof Integer&&(Integer)total>MAX_ROUTE_STEPS)s.routeTotal=(Integer)total;
+                if(s.routeTotal<0&&total instanceof Integer&&(Integer)total>steps.length())s.routeTotal=(Integer)total;
             }
-            if(s.routeTruncated&&steps.length()!=MAX_ROUTE_STEPS)return null;
+            if(s.routeTruncated&&steps.length()!=MAX_ROUTE_STEPS&&steps.length()!=ArchiveValidator.LEGACY_ROUTE_STEPS)return null;
             for(Item item:items)if(item.routeStep<0||!s.routeTruncated&&item.routeStep>steps.length()||s.routeTotal>=0&&item.routeStep>s.routeTotal)return null;
             return route;
         }catch(IOException|JSONException e){return null;}
@@ -166,8 +166,19 @@ final class ExportReview {
         }catch(IOException|JSONException e){return null;}
     }
 
+    private static String tooLarge(){return Txt.t("La exportación supera "+MAX_TOTAL_BYTES/1048576+" MB. Selecciona menos capturas.","The export is over "+MAX_TOTAL_BYTES/1048576+" MB. Select fewer captures.");}
     static boolean routeIncluded(ExportPlan s,boolean[] selected,boolean technical){return technical&&s.route!=null&&count(selected)==s.items.size();}
 
+    static final long MIN_FREE_BYTES=100L*1024*1024;
+    /** At most what the ZIP of a selection takes: what is chosen, before compressing. */
+    static long size(ZipFile zip,ExportPlan s,boolean[] selected,boolean technical){
+        long n=0;
+        for(int i=0;i<selected.length;i++)if(selected[i]){
+            Item x=s.items.get(i);
+            for(String name:new String[]{x.image,technical?x.xml:"",x.video}){ZipEntry e=name.isEmpty()?null:zip.getEntry(name);if(e!=null)n+=Math.max(0,e.getSize());}
+        }
+        return n;
+    }
     static int count(boolean[] selected){int n=0;for(boolean b:selected)if(b)n++;return n;}
 
     /** Writes only the chosen captures under neutral names. Nothing else from the source is copied verbatim. */
@@ -238,7 +249,7 @@ final class ExportReview {
 
     private static void entry(ZipOutputStream z,String name,byte[] bytes,long[] total)throws IOException{
         total[0]+=bytes.length;
-        if(total[0]>MAX_TOTAL_BYTES)throw new IOException(Txt.t("La exportación supera 190 MB. Selecciona menos capturas.","The export is over 190 MB. Select fewer captures."));
+        if(total[0]>MAX_TOTAL_BYTES)throw new IOException(tooLarge());
         z.putNextEntry(new ZipEntry(name));z.write(bytes);z.closeEntry();
     }
 
@@ -253,7 +264,7 @@ final class ExportReview {
                 if(headLen<head.length){int c=Math.min(r,head.length-headLen);System.arraycopy(b,0,head,headLen,c);headLen+=c;if(png&&headLen==head.length)checkPng(head,to+": ");}
                 size+=r;total[0]+=r;
                 if(size>limit)throw new IOException(to+Txt.t(": archivo demasiado grande.",": file too large."));
-                if(total[0]>MAX_TOTAL_BYTES)throw new IOException(Txt.t("La exportación supera 190 MB. Selecciona menos capturas.","The export is over 190 MB. Select fewer captures."));
+                if(total[0]>MAX_TOTAL_BYTES)throw new IOException(tooLarge());
                 crc.update(b,0,r);z.write(b,0,r);
             }
         }
@@ -593,6 +604,7 @@ final class ExportReview {
             if(!submit(()->{
                 File out=null;
                 try{
+                    if(cache.getUsableSpace()<size(zip,s,chosen,withTrees)+MIN_FREE_BYTES)throw new IOException(str(R.string.export_no_space));
                     out=File.createTempFile("export-review-",".zip",cache);
                     write(zip,s,chosen,withTrees,out);
                     File done=out;
