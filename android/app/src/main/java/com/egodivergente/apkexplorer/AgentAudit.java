@@ -69,7 +69,9 @@ final class AgentAudit {
         if (v instanceof JSONArray) { for (int i = 0; i < ((JSONArray) v).length(); i++) shorten(((JSONArray) v).opt(i), limit, path, cut); return; }
         if (!(v instanceof JSONObject)) return;
         JSONObject o = (JSONObject) v;
-        for (String k : new ArrayList<>(o.keySet())) {
+        JSONArray names = o.names();
+        for (int n = 0; names != null && n < names.length(); n++) {
+            String k = names.optString(n);
             Object x = o.opt(k);
             String at = path.isEmpty() ? k : path + "." + k;
             if (x instanceof JSONArray && ((JSONArray) x).optJSONObject(0) != null && ((JSONArray) x).length() > limit) {
