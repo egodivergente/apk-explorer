@@ -111,7 +111,7 @@ public final class ActionPolicy {
         }
         return out.length <= MAX_JSON_BYTES ? out : null;
     }
-    private static final Pattern ENTRY = Pattern.compile("screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\\.(png|xml)|screen-[0-9]{4}\\.(png|xml)");
+    private static final Pattern ENTRY = Pattern.compile("screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4}\\.(png|xml|mp4)");
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+");
 
     public static boolean validPackage(String pkg) { return pkg != null && pkg.length() <= 255 && PACKAGE.matcher(pkg).matches(); }
@@ -236,6 +236,12 @@ public final class ActionPolicy {
         for (Win w : windows) if (w.type != Win.APPLICATION && self.equals(w.pkg)) return true;
         return false;
     }
+    /** Lowest edge of this app's floating windows, 0 when there are none. */
+    public static int ownOverlayBottom(List<Win> windows, String self) {
+        int bottom = 0;
+        for (Win w : windows) if (w.type != Win.APPLICATION && self.equals(w.pkg)) bottom = Math.max(bottom, w.bottom);
+        return bottom;
+    }
     /** A floating window without content, as one that is being removed looks for a moment. Some of the system stay like that. */
     public static boolean vanishing(List<Win> windows) {
         for (Win w : windows) if (w.type == Win.SYSTEM && w.pkg.isEmpty() && w.area() > 0) return true;
@@ -260,6 +266,35 @@ public final class ActionPolicy {
         java.util.Collections.sort(x); java.util.Collections.sort(y);
         return x.equals(y);
     }
+    /** What a long capture may scroll: the content of the audited app that takes most of the screen, the inner one if nested. Null if none. */
+    public static UiNode scroller(List<UiNode> nodes, int w, int h) {
+        UiNode best = null;
+        for (UiNode n : nodes) {
+            if (!n.scrollable || n.sideways || !n.visible || n.editable || n.width() < w / 2 || n.height() < h / 4) continue;
+            boolean inner = best != null && n.left >= best.left && n.top >= best.top && n.right <= best.right && n.bottom <= best.bottom;
+            if (best == null || (inner ? area(n) * 10 >= area(best) * 6 : area(n) > area(best))) best = n;
+        }
+        return best;
+    }
+    private static long area(UiNode n) { return n.width() * (long) n.height(); }
+    /**
+     * {x, from, to} of the drag that moves the content up by about half its height, never starting on a text field, a slider
+     * or other content that scrolls; null when there is no such place. It stays away from the edges, which belong to the system.
+     */
+    public static int[] scrollDrag(List<UiNode> nodes, UiNode box, int w, int h, int clear) {
+        int top = Math.max(Math.max(box.top, clear), h * 6 / 100), bottom = Math.min(box.bottom, h * 93 / 100), room = bottom - top;
+        if (room < h / 6) return null;
+        for (int down : new int[]{88, 80, 72}) for (int side : new int[]{50, 30, 70, 15, 85}) {
+            int x = box.left + box.width() * side / 100, from = top + room * down / 100;
+            boolean free = x > w / 20 && x < w - w / 20;
+            for (UiNode n : nodes) if (n != box && (n.editable || n.password || n.toggleControl && n.width() < w * 3 / 4 || n.scrollable && !contains(n, box) || n.cls.endsWith("SeekBar"))
+                    && x >= n.left && x < n.right && from >= n.top && from < n.bottom) { free = false; break; }
+            if (free) return new int[]{x, from, from - room * 55 / 100};
+        }
+        return null;
+    }
+    private static boolean contains(UiNode a, UiNode b) { return a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom; }
+
     private static String layoutKey(Win w) { return w.pkg + "|" + w.type + "|" + w.layer + "|" + w.left + "," + w.top + "," + w.right + "," + w.bottom; }
 
     private static long overlap(Win a, Win b) {

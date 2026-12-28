@@ -137,6 +137,8 @@ public class ExportReviewTest {
         try(ZipFile z=new ZipFile(notPng)){ExportReview.inspect(z);fail();}catch(IOException expected){}
         File huge=source(null,new String[]{IMAGES[0]},new byte[][]{png(5000,5000,1)});
         try(ZipFile z=new ZipFile(huge)){ExportReview.inspect(z);fail();}catch(IOException expected){}
+        File endless=source(null,new String[]{IMAGES[0]},new byte[][]{png(1200,40000,1)});
+        try(ZipFile z=new ZipFile(endless)){ExportReview.inspect(z);fail();}catch(IOException expected){}
     }
 
     @Test public void unknownOrOldCapturesAreRejected()throws Exception{

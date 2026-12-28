@@ -77,4 +77,60 @@ public class TriggerGateTest {
         assertTrue(token > 0); assertTrue(g.finish(token));
         assertEquals(State.HIDDEN, g.state());
     }
+
+    private static TriggerGate.Gesture touch(TriggerGate g, long t) { assertTrue(g.down(t)); assertTrue(g.tap()); return g.tapped(t); }
+
+    @Test public void oneTwoAndThreeTapsAreThreeDifferentThings() {
+        TriggerGate g = shown();
+        assertEquals("nothing is captured before knowing there are no more taps", TriggerGate.Gesture.NONE, touch(g, 0));
+        assertEquals(TriggerGate.Gesture.SHOT, g.settled()); assertEquals(TriggerGate.Gesture.NONE, g.settled());
+        touch(g, 1000); assertEquals(TriggerGate.Gesture.NONE, touch(g, 1150));
+        assertEquals(TriggerGate.Gesture.LONG, g.settled());
+        assertEquals(TriggerGate.Gesture.NONE, touch(g, 2000)); assertEquals(TriggerGate.Gesture.NONE, touch(g, 2150));
+        assertEquals("the third tap is known at once, without a capture before it", TriggerGate.Gesture.VIDEO, touch(g, 2300));
+        assertEquals(TriggerGate.Gesture.NONE, g.settled());
+    }
+
+    @Test public void aFingerDownKeepsTheAnswerWaiting() {
+        TriggerGate g = shown();
+        touch(g, 0); assertTrue(g.down(280));
+        assertEquals("the second tap is on its way", TriggerGate.Gesture.NONE, g.settled());
+        assertTrue(g.tap()); g.tapped(350); assertEquals(TriggerGate.Gesture.LONG, g.settled());
+        touch(g, 1000); assertFalse(g.overdue(1000 + TriggerGate.TAPS_MS)); assertTrue(g.overdue(1001 + TriggerGate.TAPS_MS));
+    }
+
+    @Test public void draggingHoldingCancellingHidingAndClosingForgetTheTaps() {
+        for (int how = 0; how < 6; how++) {
+            TriggerGate g = shown();
+            touch(g, 0); if (how % 2 == 0) touch(g, 100);
+            if (how != 4) assertTrue(g.down(200));
+            if (how == 0) { g.drag(); g.release(); }
+            if (how == 1) { g.hold(); g.dismiss(900); }
+            if (how == 2) g.release();
+            if (how == 3) { g.hide(); g.show(); }
+            if (how == 4) g.capture();
+            if (how == 5) g.close();
+            assertEquals("case " + how, 0, g.taps()); assertEquals("case " + how, TriggerGate.Gesture.NONE, g.settled());
+        }
+    }
+
+    @Test public void aTapStopsTheVideoAndNothingElseIsCapturedMeanwhile() {
+        TriggerGate g = shown();
+        g.recording(true);
+        assertEquals(0, g.capture());
+        assertEquals(TriggerGate.Gesture.STOP, touch(g, 0));
+        assertEquals(TriggerGate.Gesture.NONE, g.settled());
+        assertTrue("the menu is there while recording", g.hold()); g.dismiss(50);
+        g.recording(false);
+        touch(g, 1000); assertEquals(TriggerGate.Gesture.SHOT, g.settled());
+        g.recording(true); g.close(); assertFalse(g.recording());
+    }
+
+    @Test public void aButtonPutAwayOnlyComesBackWhenAskedFor() {
+        TriggerGate g = shown();
+        g.hold(); g.putAway(true);
+        assertEquals(State.HIDDEN, g.state()); assertTrue(g.isPutAway()); assertFalse(g.show());
+        long token = g.capture(); assertTrue("the notification still captures", token > 0); assertTrue(g.finish(token)); assertFalse(g.show());
+        g.putAway(false); assertTrue(g.show());
+    }
 }

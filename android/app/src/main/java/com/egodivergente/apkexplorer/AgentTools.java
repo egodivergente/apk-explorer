@@ -379,13 +379,16 @@ final class AgentTools implements McpServer.Tools {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(png, 0, png.length, bounds);
+        BitmapFactory.Options fit = new BitmapFactory.Options();
+        fit.inSampleSize = sample(bounds.outWidth, bounds.outHeight, maxSide);
         String data, mime;
         int w = bounds.outWidth, h = bounds.outHeight;
         if (format.equals("png") && (maxSide == 0 || Math.max(w, h) <= maxSide)) { data = Base64.encodeToString(png, Base64.NO_WRAP); mime = "image/png"; }
         else {
-            Bitmap b = BitmapFactory.decodeByteArray(png, 0, png.length);
+            Bitmap b = BitmapFactory.decodeByteArray(png, 0, png.length, fit);
             if (b == null) throw new ToolError(Txt.t("La captura no se puede leer", "The capture cannot be read"));
             Bitmap out = b;
+            w = b.getWidth(); h = b.getHeight();
             if (maxSide > 0 && Math.max(w, h) > maxSide) {
                 double k = maxSide / (double) Math.max(w, h);
                 out = Bitmap.createScaledBitmap(b, Math.max(1, (int) Math.round(w * k)), Math.max(1, (int) Math.round(h * k)), true);
@@ -401,6 +404,7 @@ final class AgentTools implements McpServer.Tools {
         }
         JSONObject info = new JSONObject(s.toString()).put("session_id", id).put("width", w).put("height", h)
                 .put("captured_size", new JSONArray(new int[]{bounds.outWidth, bounds.outHeight}));
+        if (maxSide == 0 && w < bounds.outWidth) info.put("size_note", Txt.t("Captura larga: va a menor tamaño. El PNG entero está en la exportación.", "Long capture: sent smaller. The whole PNG is in the export."));
         if (tooLarge) info.put("format_note", Txt.t("El PNG pasa de 3,5 MB: va en JPEG. Para PNG, indica max_side.", "The PNG is over 3.5 MB: sent as JPEG. For PNG, give max_side."));
         if (a.optBoolean("include_tree", true)) {
             File xml = AgentSessions.entry(folder, s.optString("xml"));
@@ -412,6 +416,13 @@ final class AgentTools implements McpServer.Tools {
                     "Bounds are in pixels of the original capture. [oculto] = text of a field or password, painted black in the image."));
         }
         return new Result().addImage(data, mime).addText(info.toString());
+    }
+
+    /** Long captures are decoded smaller from the start, so none of them is ever held whole in memory. */
+    static int sample(int w, int h, int maxSide) {
+        int k = 1;
+        while ((long) (w / k) * (h / k) > 12_000_000L || maxSide > 0 && Math.max(w, h) / (k * 2) >= maxSide) k *= 2;
+        return k;
     }
 
     private Result overview(JSONObject a) throws Exception {

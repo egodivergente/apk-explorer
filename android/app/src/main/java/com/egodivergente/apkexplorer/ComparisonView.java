@@ -240,7 +240,7 @@ public final class ComparisonView {
         view.setOnClickListener(v->{GalleryView.press(v);open.run();});
         Bitmap b=cache.get(key);view.setImageBitmap(b);
         if(b!=null)return;
-        try{io.execute(()->{Bitmap d=GalleryView.decode(shot.from,shot.image,GalleryView.dp(a,height));a.runOnUiThread(()->{if(d==null)return;cache.put(key,d);if(key.equals(view.getTag()))view.setImageBitmap(d);});});}catch(RejectedExecutionException ignored){}
+        try{io.execute(()->{Bitmap d=GalleryView.thumb(shot.from,shot.image,GalleryView.dp(a,height));a.runOnUiThread(()->{if(d==null)return;cache.put(key,d);if(key.equals(view.getTag()))view.setImageBitmap(d);});});}catch(RejectedExecutionException ignored){}
     }
 
     private static void manual(Activity a,LinearLayout content,ZipFile zb,ZipFile za,JSONObject ab,JSONObject aa,String reason,ExecutorService io){

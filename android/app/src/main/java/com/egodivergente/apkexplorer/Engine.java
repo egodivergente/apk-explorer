@@ -37,7 +37,8 @@ import org.xmlpull.v1.XmlSerializer;
  * {@link ExplorationModel}.
  *
  * Observe mode never creates a display and never acts: it watches the physical display and only
- * captures the audited app's windows when the person asks for it.
+ * captures the audited app's windows when the person asks for it. The one exception to never acting is a long capture, asked
+ * for as such: it drags the content of that app upwards, and nothing else.
  */
 public final class Engine implements Runnable {
     public volatile boolean running=true, stop=false;
@@ -48,6 +49,10 @@ public final class Engine implements Runnable {
     static final long SESSION_MS=8*60*1000L, SETTLE_MAX_MS=7000, SETTLE_LOADING_MS=6500;
     static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
     static final long DISK_LIMIT=60L*1024*1024;
+    /** Manual sessions also hold long captures and videos; the whole archive must stay within {@link ArchiveValidator#MAX_TOTAL_BYTES}. */
+    static final long OBSERVE_DISK_LIMIT=170L*1024*1024;
+    static final long LONG_ANSWER_MS=200000, LONG_MS=150000, STEP_SETTLE_MS=3500;
+    static final int LONG_BYTES=14*1024*1024, LONG_ROWS=20000, LONG_STEPS=60, LONG_TREE=2*1024*1024;
     static final String ROOT="/data/local/tmp/apk-explorer";
     /** Working folders of one-shot runs started from a computer with {@link #main}. */
     static final String PC_ROOT="/data/local/tmp/apk-explorer-pc";
@@ -71,6 +76,9 @@ public final class Engine implements Runnable {
     private final Object captureLock=new Object();
     private CaptureRequest pendingCapture;
     private boolean captureClosed;
+    /** A long capture is under way: the control that stops it may be on screen, at the top. */
+    private boolean stopControl;
+    private int scrolls;
     private File dir;
     private final JSONObject report=new JSONObject();
     private JSONArray route=new JSONArray();
@@ -108,7 +116,11 @@ public final class Engine implements Runnable {
         final CountDownLatch done=new CountDownLatch(1);
         volatile String result="";
         volatile boolean abandoned;
+        /** A long capture, the person asking for it to end where it is, or the video the app has just recorded. */
+        boolean scroll; volatile boolean end; Clip clip;
     }
+    /** A video on its way into the session. */
+    private static final class Clip { File poster, video; long ms; int w, h; String ended=""; }
 
     public Engine(Context ctx,String packageName,int max){this(ctx,packageName,max,false);}
     public Engine(Context ctx,String packageName,int max,boolean resumeSession){
@@ -413,6 +425,12 @@ public final class Engine implements Runnable {
         if(self&&c.endsWith("CheckBox"))u.toggleControl=true;
         for(int i=0;i<n.getChildCount();i++)scanState(n.getChild(i),u,depth+1,false);
     }
+    private static boolean sideways(AccessibilityNodeInfo n,String cls){
+        if(cls.contains("Horizontal")||cls.endsWith("ViewPager"))return true;
+        List<AccessibilityNodeInfo.AccessibilityAction> can=n.getActionList();
+        boolean across=can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)||can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT);
+        return across&&!can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)&&!can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN);
+    }
     private static void attr(XmlSerializer x,String key,Object value)throws Exception{x.attribute("",key,value==null?"":value.toString());}
     /** Bounds of a node or window in the frame of the captures. */
     private Rect framed(java.util.function.Consumer<Rect> source){
@@ -439,6 +457,7 @@ public final class Engine implements Runnable {
         u.checkable=n.isCheckable();u.enabled=n.isEnabled();u.editable=n.isEditable();u.password=n.isPassword();u.visible=n.isVisibleToUser();
         u.progress=u.cls.contains("ProgressBar");u.inClickable=inClickable;
         if(u.clickable){u.label=label(n,0);scanState(n,u,0,true);}
+        if(u.scrollable)u.sideways=sideways(n,u.cls);
         x.startTag("","node");
         attr(x,"text",u.text);attr(x,"content-desc",u.desc);attr(x,"package",n.getPackageName());
         attr(x,"class",u.cls);attr(x,"resource-id",u.resId);
@@ -475,7 +494,9 @@ public final class Engine implements Runnable {
         o.xml=out.toString();
         if(observe){
             // The capture button is taken away before asking for a capture; as long as Android still lists it, this frame is no good.
-            String why=ActionPolicy.ownOverlay(o.wins,BuildConfig.APPLICATION_ID)?Txt.t("el botón de captura sigue en pantalla","the capture button is still on screen"):ActionPolicy.observeBlock(o.wins,pkg);
+            // The only exception is the control that stops a long capture: at the top, painted black and never part of the image.
+            boolean covered=ActionPolicy.ownOverlay(o.wins,BuildConfig.APPLICATION_ID)&&!(stopControl&&ActionPolicy.ownOverlayBottom(o.wins,BuildConfig.APPLICATION_ID)<=screenH/3);
+            String why=covered?Txt.t("el botón de captura sigue en pantalla","the capture button is still on screen"):ActionPolicy.observeBlock(o.wins,pkg);
             o.block=why==null?"":named(why,o.wins);
             o.owned=why==null;
             // Nothing of another app is ever photographed: no screenshot unless the audited app is the active top app.
@@ -610,16 +631,21 @@ public final class Engine implements Runnable {
     // ---------- storage ----------
     private void write(String name,byte[] bytes)throws IOException{
         File f=new File(dir,name);File parent=f.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+parent);
-        if(diskBytes+bytes.length>DISK_LIMIT)throw new DiskFull();
+        if(diskBytes+bytes.length>diskLimit())throw new DiskFull();
         // Readers (an agent asking for a capture while the session runs) never see half a file.
         File tmp=new File(dir,name+".tmp");
         try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);}
         if(!tmp.renameTo(f)){tmp.delete();throw new IOException(Txt.t("No se pudo guardar ","Could not save ")+name);}
         diskBytes+=bytes.length;
     }
+    private long diskLimit(){return observe?OBSERVE_DISK_LIMIT:DISK_LIMIT;}
+    /** Name of the next capture, without extension: numbered, so it is never the name of another one. */
+    private String nextStem(ExplorationModel.Screen s){
+        return String.format(Locale.ROOT,"screens/%s/%03d-%s",ExplorationModel.slug(s.section),model.capturedCount()+1,ExplorationModel.slug(s.title));
+    }
     private void capture(Obs o,ExplorationModel.Screen s)throws Exception{
         ByteArrayOutputStream png=new ByteArrayOutputStream();o.bitmap.compress(Bitmap.CompressFormat.PNG,100,png);
-        String stem=String.format(Locale.ROOT,"screens/%s/%03d-%s",ExplorationModel.slug(s.section),model.capturedCount()+1,ExplorationModel.slug(s.title));
+        String stem=nextStem(s);
         write(stem+".png",png.toByteArray());write(stem+".xml",o.xml.getBytes(StandardCharsets.UTF_8));
         model.markCaptured(s,stem+".png",stem+".xml");
         captureStep.put(s.id,route.length());
@@ -725,7 +751,7 @@ public final class Engine implements Runnable {
                 if(replay==null&&!observe)save(result.equals("finished_complete"));
             }catch(Exception ignored){}
             failPendingCapture(refused(Txt.t("la observación terminó","observing has ended")));
-            shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?0:replay!=null?route.length():model.actionsDone;
+            shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?scrolls:replay!=null?route.length():model.actionsDone;
             status=finalStatus(result);
           }finally{
             // Whatever failed above, the next session (in the app or an agent) must not find the engine taken.
@@ -922,18 +948,22 @@ public final class Engine implements Runnable {
      * Called from a binder thread. Blocks until the engine thread answered (at most CAPTURE_ANSWER_MS).
      * A refusal never ends the session.
      */
-    public String requestCapture(){
+    public String requestCapture(){return ask(new CaptureRequest(),CAPTURE_ANSWER_MS);}
+    /** One long capture from where the app is, scrolling only its content. Answers when it is saved. */
+    public String requestLong(){CaptureRequest r=new CaptureRequest();r.scroll=true;return ask(r,LONG_ANSWER_MS);}
+    /** Ends the long capture under way: what it has is saved. */
+    public void endLong(){synchronized(captureLock){if(pendingCapture!=null&&pendingCapture.scroll)pendingCapture.end=true;}}
+    private String ask(CaptureRequest r,long wait){
         if(!observe)return refused(Txt.t("esta sesión no es de observación manual","this session is not manual observation"));
         if(!running)return refused(Txt.t("no hay observación en curso","nothing is being observed"));
         if(stop)return refused(Txt.t("la observación se está cerrando","observing is ending"));
-        CaptureRequest r=new CaptureRequest();
         synchronized(captureLock){
             if(captureClosed)return refused(Txt.t("la observación terminó","observing has ended"));
             if(pendingCapture!=null)return refused(Txt.t("ya hay una captura en curso","another capture is in progress"));
             pendingCapture=r;captureLock.notifyAll();
         }
         try{
-            if(!r.done.await(CAPTURE_ANSWER_MS,TimeUnit.MILLISECONDS)){r.abandoned=true;return refused(Txt.t("el motor no respondió a tiempo","the engine did not answer in time"));}
+            if(!r.done.await(wait,TimeUnit.MILLISECONDS)){r.abandoned=true;return refused(Txt.t("el motor no respondió a tiempo","the engine did not answer in time"));}
         }catch(InterruptedException e){r.abandoned=true;Thread.currentThread().interrupt();return refused(Txt.t("petición interrumpida","request interrupted"));}
         return r.result;
     }
@@ -957,7 +987,7 @@ public final class Engine implements Runnable {
             if(stop||r==null)break;
             state="running";status=Txt.t("Capturando…","Capturing…");
             String answer;boolean fatal=false;
-            try{answer=captureOnRequest(r);}
+            try{answer=r.clip!=null?keepVideo(r):r.scroll?captureLong(r):captureOnRequest(r);}
             catch(IOException e){answer=refused(human(e));model.error(answer,model.current);fatal=e instanceof DiskFull;if(fatal)resultReason=human(e);}
             if(isRefusal(answer))captureRejected++;
             lastCapture=answer;shownCaptures=model.capturedCount();
@@ -971,9 +1001,29 @@ public final class Engine implements Runnable {
         model.stopReason=resultReason;
         return "finished_partial";
     }
-    /** Waits for the audited app to be the active, uncovered top app, lets it settle, then stores one capture. Never acts. */
+    /** Stores what the audited app shows, always: asking twice for the same screen gives two captures. Never acts. */
     private String captureOnRequest(CaptureRequest r)throws Exception{
         captureRequests++;
+        String[] why=new String[1];
+        Obs o=ready(r,why);
+        if(o==null)return refused(why[0]);
+        try{
+            ExplorationModel.Screen s=model.manual(o.sig,o.hash,o.cands,o.title,o.looseTitle,o.heading,o.section);
+            capture(o,s);
+            describe(s,r,o,"shot");
+            return captured(s,"");
+        }finally{recycle(o);}
+    }
+    private String captured(ExplorationModel.Screen s,String more){return Txt.t(CAPTURED_ES,CAPTURED_EN)+model.capturedCount()+"/"+limit+" · "+s.title+(more.isEmpty()?"":" · "+more);}
+    private JSONObject describe(ExplorationModel.Screen s,CaptureRequest r,Obs o,String kind)throws JSONException{
+        JSONObject d=new JSONObject().put("capture_index",model.capturedCount()).put("capture_mode","manual").put("kind",kind)
+            .put("requested_at_ms",r.at-startedAt).put("captured_at_ms",System.currentTimeMillis()-startedAt);
+        if(o!=null)d.put("settle_verdict",String.valueOf(o.verdict));
+        captureMeta.put(s.id,d);
+        return d;
+    }
+    /** Waits for the audited app to be the active, uncovered top app and to settle; null, and why, if that did not happen. */
+    private Obs ready(CaptureRequest r,String[] why)throws Exception{
         long until=System.currentTimeMillis()+CAPTURE_WAIT_MS;
         Obs o;
         do{
@@ -982,32 +1032,283 @@ public final class Engine implements Runnable {
             recycle(o);
             Thread.sleep(o.owned?80:250);
         }while(System.currentTimeMillis()<until);
-        if(stop||r.abandoned){recycle(o);return refused(Txt.t("petición cancelada","request cancelled"));}
-        if(!o.owned)return refused(o.block);
+        if(stop||r.abandoned){recycle(o);why[0]=Txt.t("petición cancelada","request cancelled");return null;}
+        if(!o.owned){why[0]=o.block;return null;}
         StabilityTracker tracker=new StabilityTracker(System.currentTimeMillis(),300,SETTLE_MAX_MS,SETTLE_LOADING_MS);
         long start=System.currentTimeMillis();
         while(true){
             StabilityTracker.Verdict v=tracker.add(System.currentTimeMillis(),o.sig.structureKey,o.thumb,o.sig.loading);
             if(v!=StabilityTracker.Verdict.WAIT){o.verdict=v;break;}
-            if(stop||r.abandoned){recycle(o);return refused(Txt.t("petición cancelada","request cancelled"));}
+            if(stop||r.abandoned){recycle(o);why[0]=Txt.t("petición cancelada","request cancelled");return null;}
             Thread.sleep(150);
             Obs n=snapshot();
-            if(!n.owned){recycle(o);return refused(n.block);}
+            if(!n.owned){recycle(o);why[0]=n.block;return null;}
             recycle(o);o=n;
         }
         double ms=System.currentTimeMillis()-start;settleTotal+=ms;settleCount++;settleMax=Math.max(settleMax,ms);
-        try{
-            if(o.verdict==StabilityTracker.Verdict.TIMEOUT_LOADING||o.verdict==StabilityTracker.Verdict.TIMEOUT_UNSTABLE)
-                model.warn(unsettled(o,ms),model.current);
-            ExplorationModel.Seen seen=model.observe(o.sig,o.hash,o.cands,o.title,o.looseTitle,o.heading,o.section);
-            if(!seen.isNew)return Txt.t("Ya estaba capturada · ","Already captured · ")+seen.screen.title;
-            capture(o,seen.screen);
-            captureMeta.put(seen.screen.id,new JSONObject().put("capture_index",model.capturedCount()).put("capture_mode","manual")
-                .put("requested_at_ms",r.at-startedAt).put("captured_at_ms",System.currentTimeMillis()-startedAt).put("settle_verdict",String.valueOf(o.verdict)));
-            return Txt.t(CAPTURED_ES,CAPTURED_EN)+model.capturedCount()+"/"+limit+" · "+seen.screen.title;
-        }finally{recycle(o);}
+        if(o.verdict==StabilityTracker.Verdict.TIMEOUT_LOADING||o.verdict==StabilityTracker.Verdict.TIMEOUT_UNSTABLE)
+            model.warn(unsettled(o,ms),model.current);
+        return o;
     }
     private static void recycle(Obs o){if(o!=null&&o.bitmap!=null&&!o.bitmap.isRecycled())o.bitmap.recycle();}
+
+    // ---------- long capture ----------
+    /**
+     * One image from here down. The only thing the engine ever does in a manual session is dragging the content of the audited
+     * app upwards, with touches Android delivers to that app's windows or to none. Whatever happens after the first look, what
+     * was joined so far is saved.
+     */
+    private String captureLong(CaptureRequest r)throws Exception{
+        captureRequests++;
+        String[] why=new String[1];
+        Obs first=ready(r,why);
+        if(first==null)return refused(why[0]);
+        Obs last=first,now=null;
+        File tmp=new File(dir,"long.tmp");
+        ExplorationModel.Screen s;
+        int uid=context.getPackageManager().getPackageUid(pkg,0),done=0;
+        boolean halve=first.bitmap.getWidth()>1200;
+        String ended="",code="";boolean writing=false;
+        try{
+            StringBuilder tree=new StringBuilder();
+            tree(tree,first,1,0,halve);
+            int pieces,width,height;
+            try(PngStream png=new PngStream(tmp,first.bitmap.getWidth(),halve)){
+                LongShot image=new LongShot(frameOf(first.bitmap),png::row,halve?LONG_ROWS*3/2:LONG_ROWS);
+                long until=System.currentTimeMillis()+LONG_MS;
+                try{
+                    state="scrolling";status=Txt.t("Desplazando y uniendo la captura larga…","Scrolling and joining the long capture…");
+                    stopControl=true;
+                    // Not a single scroll before the person can see how to stop it (or it is clear that the control is not coming).
+                    long shown=System.currentTimeMillis()+1500;
+                    while(!stop&&!r.end&&System.currentTimeMillis()<shown&&!ActionPolicy.ownOverlay(currentWindows(),BuildConfig.APPLICATION_ID))Thread.sleep(100);
+                    while(true){
+                        if(stop||r.end||r.abandoned){code="person";ended=Txt.t("detenida por ti","stopped by you");break;}
+                        if(done>=LONG_STEPS||System.currentTimeMillis()>until||png.bytes()>LONG_BYTES||tree.length()>LONG_TREE||diskBytes+png.bytes()+2L*LONG_BYTES>diskLimit()){code="limit";ended=Txt.t("hasta el límite de tamaño","up to the size limit");break;}
+                        UiNode box=ActionPolicy.scroller(last.top,last.w,last.h);
+                        int clear=ActionPolicy.ownOverlayBottom(currentWindows(),BuildConfig.APPLICATION_ID);
+                        int[] drag=box==null?null:ActionPolicy.scrollDrag(last.top,box,last.w,last.h,clear);
+                        if(drag==null){code=done==0?"no_scroll":"end";break;}
+                        String block=ActionPolicy.observeBlock(currentWindows(),pkg);
+                        if(block!=null){code="left_app";ended=block;break;}
+                        if(!drag(drag,uid,r)){if(stop||r.end)continue;code="left_app";ended=Txt.t("la app dejó de estar delante","the app is no longer in front");break;}
+                        done++;scrolls++;
+                        now=afterScroll();
+                        if(!now.owned){code="left_app";ended=now.block;break;}
+                        UiNode moved=ActionPolicy.scroller(now.top,now.w,now.h);
+                        if(moved==null){code="unsure";ended=Txt.t("la pantalla cambió al desplazar","the screen changed while scrolling");break;}
+                        LongShot.Frame frame=frameOf(now.bitmap);
+                        writing=true;
+                        LongShot.Step step=image.add(frame,moved.top,Math.min(box.bottom,moved.bottom),ActionPolicy.ownOverlayBottom(now.wins,BuildConfig.APPLICATION_ID));
+                        writing=false;
+                        if(step==LongShot.Step.STILL){code=image.pieces()==1?"no_scroll":"end";break;}
+                        if(step==LongShot.Step.FULL){code="limit";ended=Txt.t("hasta el límite de tamaño","up to the size limit");break;}
+                        if(step==LongShot.Step.UNSURE){code="unsure";ended=Txt.t("hasta donde se pudo unir sin dudas","as far as it could be joined for certain");break;}
+                        recycle(last);
+                        last=now;now=null;
+                        tree(tree,last,image.pieces(),image.offset(),halve);
+                    }
+                }catch(Exception e){
+                    // A file half written cannot be continued; anything else keeps what there is.
+                    if(writing)throw e;
+                    code="error";ended=Txt.t("hasta un fallo del motor","up to an engine failure");model.warn(Txt.t("La captura larga se detuvo: ","The long capture stopped: ")+human(e),model.current);
+                }
+                image.finish();png.finish();
+                pieces=image.pieces();width=png.width();height=png.height();
+            }
+            if(diskBytes+tmp.length()>diskLimit())throw new DiskFull();
+            s=model.manual(first.sig,first.hash,first.cands,first.title,first.looseTitle,first.heading,first.section);
+            String stem=nextStem(s);
+            write(stem+".xml",("<hierarchy display-id=\"0\">"+tree+"</hierarchy>").getBytes(StandardCharsets.UTF_8));
+            keep(tmp,stem+".png");
+            model.markCaptured(s,stem+".png",stem+".xml");
+            captureStep.put(s.id,0);
+            describe(s,r,first,pieces>1?"long":"shot").put("asked_kind","long").put("pieces",pieces).put("scrolls",done).put("ended",code)
+                .put("width",width).put("height",height).put("scale",halve?0.5:1);
+            if(pieces==1&&(code.equals("no_scroll")||code.equals("end")))return captured(s,Txt.t("no hay nada que desplazar: se guardó la vista actual","nothing to scroll: the current view was saved"));
+            if(pieces==1)return captured(s,Txt.t("solo la vista actual, ","only the current view, ")+ended);
+            return captured(s,Txt.t("larga, ","long, ")+pieces+Txt.t(" tramos"," pieces")+(ended.isEmpty()?"":", "+ended));
+        }finally{
+            stopControl=false;
+            recycle(now);if(last!=first)recycle(last);recycle(first);
+            tmp.delete();
+            report.put("inputs_sent",scrolls).put("scroll_gestures",scrolls);
+        }
+    }
+    private static LongShot.Frame frameOf(Bitmap b)throws IOException{
+        int w=b.getWidth(),h=b.getHeight();
+        return new LongShot.Frame(w,h,(y,row)->b.getPixels(row,0,w,0,y,w,1));
+    }
+    /** The hierarchy of one piece, with where its first row falls in the image. */
+    private void tree(StringBuilder out,Obs o,int piece,int offset,boolean halve){
+        int a=o.xml.indexOf('>')+1,b=o.xml.lastIndexOf("</hierarchy>");
+        out.append("<node class=\"apkexplorer.Piece\" text=\"\" content-desc=\"\" package=\"").append(pkg).append("\" resource-id=\"\" clickable=\"false\" enabled=\"true\" piece=\"").append(piece)
+            .append("\" offset-y=\"").append(offset).append("\" image-scale=\"").append(halve?"0.5":"1").append("\" bounds=\"[0,0][").append(o.w).append(',').append(o.h).append("]\">");
+        if(b>a)out.append(o.xml,a,b);
+        out.append("</node>");
+    }
+    private void keep(File tmp,String name)throws IOException{
+        File f=new File(dir,name);File parent=f.getParentFile();
+        if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+parent);
+        long n=tmp.length();
+        if(!tmp.renameTo(f))throw new IOException(Txt.t("No se pudo guardar ","Could not save ")+name);
+        diskBytes+=n;
+    }
+    /** Two looks in a row that show the same; after a while, the last one. */
+    private Obs afterScroll()throws Exception{
+        long until=System.currentTimeMillis()+STEP_SETTLE_MS;
+        Thread.sleep(200);
+        Obs o=snapshot();
+        while(o.owned&&System.currentTimeMillis()<until&&!stop){
+            Thread.sleep(120);
+            Obs n;
+            try{n=snapshot();}catch(Exception e){recycle(o);throw e;}
+            boolean quiet=n.owned&&PerceptualHash.changedFraction(o.thumb,n.thumb)<0.001;
+            recycle(o);o=n;
+            if(quiet)break;
+        }
+        return o;
+    }
+    /**
+     * A finger dragging the content up and stopping before it lifts, so nothing keeps moving. The first movement comes at once:
+     * it is never a tap nor a long press. False if the touch could not reach the audited app.
+     */
+    private boolean drag(int[] d,int uid,CaptureRequest r)throws Exception{
+        long down=android.os.SystemClock.uptimeMillis();
+        if(!touch(android.view.MotionEvent.ACTION_DOWN,down,d[0],d[1],uid))return false;
+        boolean up=false;
+        try{
+            int steps=24;
+            for(int i=1;i<=steps;i++){
+                Thread.sleep(16);
+                if(stop||r.end)return false;
+                double at=i/(double)steps,ease=1-(1-at)*(1-at);
+                touch(android.view.MotionEvent.ACTION_MOVE,down,d[0],(int)Math.round(d[1]+(d[2]-d[1])*ease),uid);
+            }
+            for(int i=0;i<3;i++){Thread.sleep(60);touch(android.view.MotionEvent.ACTION_MOVE,down,d[0],d[2],uid);}
+            up=true;
+            return touch(android.view.MotionEvent.ACTION_UP,down,d[0],d[2],uid);
+        }finally{if(!up)touch(android.view.MotionEvent.ACTION_CANCEL,down,d[0],d[2],uid);}
+    }
+    /** Android itself refuses the touch when the window under it is not the audited app's. */
+    private boolean touch(int action,long down,int x,int y,int uid)throws Exception{
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(down,android.os.SystemClock.uptimeMillis(),action,x,y,0);
+        e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        boolean wait=action==android.view.MotionEvent.ACTION_DOWN||action==android.view.MotionEvent.ACTION_UP;
+        try{
+            Object input=context.getSystemService(Context.INPUT_SERVICE);
+            java.lang.reflect.Method inject;
+            try{inject=input.getClass().getMethod("injectInputEvent",android.view.InputEvent.class,int.class,int.class);}
+            // Without that guarantee the app was checked to be in front right before the touch, and the rest goes where it started.
+            catch(NoSuchMethodException old){return (action!=android.view.MotionEvent.ACTION_DOWN||ActionPolicy.observeBlock(currentWindows(),pkg)==null)&&ui.injectInputEvent(e,wait);}
+            return Boolean.TRUE.equals(inject.invoke(input,e,wait?1:0,uid));
+        }catch(java.lang.reflect.InvocationTargetException x1){
+            // "was not directed at a window owned by uid": something else is there now.
+            if(x1.getCause() instanceof IllegalArgumentException)return false;
+            throw new IllegalStateException(Txt.t("Android no deja desplazar la app: ","Android does not allow scrolling the app: ")+x1.getCause());
+        }finally{e.recycle();}
+    }
+
+    // ---------- video ----------
+    /**
+     * What the app has to know, again and again, while it records: whether the audited app is still the one in front and
+     * uncovered, and which text fields have to be painted over. Reads bounds only, never texts.
+     */
+    public String watch(){
+        JSONObject o=new JSONObject();
+        try{
+            o.put("ok",false).put("why","").put("rects",new JSONArray()).put("password",false);
+            if(!observe||!running||stop||ui==null)return o.put("why",Txt.t("no hay observación en curso","nothing is being observed")).toString();
+            android.graphics.Point size=new android.graphics.Point();
+            context.getSystemService(DisplayManager.class).getDisplay(0).getRealSize(size);
+            o.put("w",size.x).put("h",size.y);
+            List<ActionPolicy.Win> wins=currentWindows();
+            String why=ActionPolicy.observeBlock(wins,pkg);
+            List<UiNode> fields=new ArrayList<>();
+            if(why==null)for(AccessibilityWindowInfo w:ui.getWindows()){
+                AccessibilityNodeInfo root=w.getRoot();
+                if(root!=null&&pkg.contentEquals(root.getPackageName()==null?"":root.getPackageName()))fields(root,fields,0);
+            }
+            if(why==null&&!ActionPolicy.sameLayout(wins,currentWindows()))why=Txt.t("la pantalla está cambiando","the screen is changing");
+            for(UiNode n:fields)if(n.password)o.put("password",true);
+            JSONArray rects=new JSONArray();
+            for(int[] r:ActionPolicy.privateRects(fields))rects.put(new JSONArray(r));
+            return o.put("ok",why==null).put("why",why==null?"":named(why,wins)).put("rects",rects).toString();
+        }catch(Exception e){
+            try{return new JSONObject().put("ok",false).put("why",human(e)).put("rects",new JSONArray()).toString();}catch(JSONException x){return "{}";}
+        }
+    }
+    private void fields(AccessibilityNodeInfo n,List<UiNode> out,int depth){
+        if(n==null||depth>60)return;
+        if((n.isEditable()||n.isPassword())&&n.isVisibleToUser()){
+            UiNode u=new UiNode();Rect r=framed(n::getBoundsInScreen);
+            u.left=r.left;u.top=r.top;u.right=r.right;u.bottom=r.bottom;u.editable=n.isEditable();u.password=n.isPassword();
+            out.add(u);
+        }
+        for(int i=0;i<n.getChildCount();i++)fields(n.getChild(i),out,depth+1);
+    }
+    private volatile String received="";
+    private volatile CountDownLatch receiving;
+    /** Where the app writes the clip it recorded: length and bytes of the cover (PNG), then length and bytes of the video (MP4). */
+    public android.os.ParcelFileDescriptor receiveVideo(String about){
+        if(!observe||!running)return null;
+        try{
+            JSONObject a=new JSONObject(about);
+            Clip clip=new Clip();clip.ms=Math.max(0,a.optLong("duration_ms"));clip.w=a.optInt("width");clip.h=a.optInt("height");clip.ended=a.optString("ended");
+            clip.poster=new File(dir,"cover.tmp");clip.video=new File(dir,"video.tmp");
+            android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createReliablePipe();
+            CountDownLatch latch=new CountDownLatch(1);receiving=latch;received="";
+            new Thread(()->{
+                try{
+                    try(DataInputStream in=new DataInputStream(new BufferedInputStream(new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe[0]),64*1024))){
+                        copyPart(in,clip.poster,ArchiveValidator.MAX_ENTRY_BYTES);
+                        copyPart(in,clip.video,ArchiveValidator.MAX_VIDEO_BYTES);
+                    }
+                    CaptureRequest r=new CaptureRequest();r.clip=clip;
+                    received=ask(r,CAPTURE_ANSWER_MS);
+                }catch(Exception e){received=refused(Txt.t("el vídeo no llegó entero: ","the video did not arrive whole: ")+human(e));}
+                finally{clip.poster.delete();clip.video.delete();latch.countDown();}
+            },"explorer-video").start();
+            return pipe[1];
+        }catch(Exception e){received=refused(human(e));return null;}
+    }
+    /** What became of the last clip; waits for it. */
+    public String videoResult(){
+        CountDownLatch latch=receiving;
+        if(latch==null)return received.isEmpty()?refused(Txt.t("no se esperaba ningún vídeo","no video was expected")):received;
+        try{if(!latch.await(60,TimeUnit.SECONDS))return refused(Txt.t("el motor no respondió a tiempo","the engine did not answer in time"));}
+        catch(InterruptedException e){Thread.currentThread().interrupt();return refused(Txt.t("petición interrumpida","request interrupted"));}
+        return received;
+    }
+    private static void copyPart(DataInputStream in,File to,long max)throws IOException{
+        long left=in.readLong();
+        if(left<=0||left>max)throw new IOException(Txt.t("tamaño no admitido","size not allowed"));
+        byte[] b=new byte[64*1024];
+        try(FileOutputStream out=new FileOutputStream(to)){
+            while(left>0){int n=in.read(b,0,(int)Math.min(b.length,left));if(n<0)throw new EOFException();out.write(b,0,n);left-=n;}
+        }
+    }
+    /** A clip is one capture more, with its cover as the image. */
+    private String keepVideo(CaptureRequest r)throws Exception{
+        captureRequests++;
+        Clip c=r.clip;
+        if(diskBytes+c.poster.length()+c.video.length()>diskLimit())throw new DiskFull();
+        Bitmap cover=android.graphics.BitmapFactory.decodeFile(c.poster.getPath());
+        if(cover==null)return refused(Txt.t("el vídeo no tiene ninguna imagen válida","the video has no valid image"));
+        int[] thumb=new int[64*128];
+        Bitmap small=Bitmap.createScaledBitmap(cover,64,128,true);small.getPixels(thumb,0,64,0,0,64,128);
+        if(small!=cover)small.recycle();cover.recycle();
+        long seconds=Math.max(1,Math.round(c.ms/1000.0));
+        String title=Txt.t("Vídeo ","Video ")+String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
+        ExplorationModel.Screen s=model.manual(ScreenSignature.of(new ArrayList<>(),1),PerceptualHash.dhash(thumb,64,128),new ArrayList<>(),title,false,title,"video");
+        String stem=nextStem(s);
+        write(stem+".xml","<hierarchy display-id=\"0\"></hierarchy>".getBytes(StandardCharsets.UTF_8));
+        keep(c.video,stem+".mp4");keep(c.poster,stem+".png");
+        model.markCaptured(s,stem+".png",stem+".xml");
+        captureStep.put(s.id,0);
+        describe(s,r,null,"video").put("video",stem+".mp4").put("duration_ms",c.ms).put("width",c.w).put("height",c.h).put("audio",false).put("ended",c.ended);
+        return captured(s,"");
+    }
 
     // ---------- export ----------
     private AuditReport.Meta meta(){
@@ -1017,10 +1318,11 @@ public final class Engine implements Runnable {
         m.captureLimit=limit;m.resumed=report.optBoolean("resumed");m.mode=mode();
         m.settleSamples=settleCount;m.avgSettleMs=settleCount==0?0:settleTotal/settleCount;m.maxSettleMs=settleMax;
         m.captureRequests=captureRequests;m.captureRejected=captureRejected;
+        for(Map.Entry<String,JSONObject> e:captureMeta.entrySet())if(e.getValue().has("video"))m.videos.put(e.getKey(),e.getValue().optString("video"));
         return m;
     }
-    private static final String AUDIT_ES="# Evidencia para auditoría visual\n\nLee REPORT.md y agent.json junto a las capturas (screens/<sección>/NNN-título.png y su .xml).\nCada pantalla tiene id, sección, ruta de acceso y nivel. Cada captura aporta información nueva: las repeticiones se descartaron por jerarquía y huella visual.\nComprueba jerarquía, espaciado, tipografía, contraste, consistencia y etiquetas accesibles.\nCita imagen y elemento en cada hallazgo, separa observaciones de propuestas y relaciona con código solo tras inspeccionarlo.\nLa cobertura es parcial: no se pulsan acciones sensibles ni campos de texto. No se restauran datos, desplazamiento, sesión ni contenido remoto. Repetir un recorrido repite acciones, no garantiza un estado idéntico.\nCampos de texto, contraseñas y ventanas ajenas aparecen tapados en negro.\nEn modo observe (agent.json mode=observe) las capturas las pidió una persona en la pantalla principal; el motor no abrió ni pulsó nada y no hay recorrido que repetir.\nPara comparar usa visual_audit.py con los ZIP de antes y después. Un cambio de píxeles no demuestra una mejora de diseño.\n";
-    private static final String AUDIT_EN="# Evidence for a visual audit\n\nRead REPORT.md and agent.json next to the captures (screens/<section>/NNN-title.png and its .xml).\nEvery screen has an id, a section, the way it was reached and a level. Every capture adds something new: repeats were discarded by hierarchy and visual fingerprint.\nCheck hierarchy, spacing, typography, contrast, consistency and accessible labels.\nQuote the image and the element in every finding, keep observations apart from proposals, and relate them to code only after inspecting it.\nCoverage is partial: sensitive actions and text fields are never pressed. Data, scroll position, session and remote content are not restored. Repeating a run repeats its actions; it does not guarantee an identical state.\nText fields, passwords and windows of other apps are painted black.\nIn observe mode (agent.json mode=observe) a person asked for each capture on the main screen; the engine opened and pressed nothing, so there is no run to repeat.\nTo compare, use visual_audit.py with the ZIPs from before and after. A change in pixels does not prove a better design.\n";
+    private static final String AUDIT_ES="# Evidencia para auditoría visual\n\nLee REPORT.md y agent.json junto a las capturas (screens/<sección>/NNN-título.png y su .xml).\nCada pantalla tiene id, sección, ruta de acceso y nivel. Al explorar, cada captura aporta información nueva: las repeticiones se descartaron por jerarquía y huella visual.\nComprueba jerarquía, espaciado, tipografía, contraste, consistencia y etiquetas accesibles.\nCita imagen y elemento en cada hallazgo, separa observaciones de propuestas y relaciona con código solo tras inspeccionarlo.\nLa cobertura es parcial: no se pulsan acciones sensibles ni campos de texto. No se restauran datos, desplazamiento, sesión ni contenido remoto. Repetir un recorrido repite acciones, no garantiza un estado idéntico.\nCampos de texto, contraseñas y ventanas ajenas aparecen tapados en negro.\nEn modo observe (agent.json mode=observe) las capturas las pidió una persona en la pantalla principal; puede haber varias iguales. kind=long es una captura larga: el motor solo desplazó el contenido (pieces, scrolls, ended) y su .xml agrupa los tramos, cada uno con offset-y e image-scale. kind=video es un MP4 sin sonido (video, duration_ms) con su primera imagen como portada. El motor no abrió ni pulsó nada y no hay recorrido que repetir.\nPara comparar usa visual_audit.py con los ZIP de antes y después. Un cambio de píxeles no demuestra una mejora de diseño.\n";
+    private static final String AUDIT_EN="# Evidence for a visual audit\n\nRead REPORT.md and agent.json next to the captures (screens/<section>/NNN-title.png and its .xml).\nEvery screen has an id, a section, the way it was reached and a level. When exploring, every capture adds something new: repeats were discarded by hierarchy and visual fingerprint.\nCheck hierarchy, spacing, typography, contrast, consistency and accessible labels.\nQuote the image and the element in every finding, keep observations apart from proposals, and relate them to code only after inspecting it.\nCoverage is partial: sensitive actions and text fields are never pressed. Data, scroll position, session and remote content are not restored. Repeating a run repeats its actions; it does not guarantee an identical state.\nText fields, passwords and windows of other apps are painted black.\nIn observe mode (agent.json mode=observe) a person asked for each capture on the main screen; several may be the same. kind=long is a long capture: the engine only scrolled the content (pieces, scrolls, ended) and its .xml groups the pieces, each with offset-y and image-scale. kind=video is an MP4 without sound (video, duration_ms) with its first image as the cover. The engine opened and pressed nothing, so there is no run to repeat.\nTo compare, use visual_audit.py with the ZIPs from before and after. A change in pixels does not prove a better design.\n";
     /** Everything except the screenshots, which are streamed from disk. */
     private Map<String,byte[]> generated()throws Exception{
         Map<String,byte[]> out=new LinkedHashMap<>();
@@ -1043,7 +1345,7 @@ public final class Engine implements Runnable {
             JSONArray states=new JSONArray();
             for(ExplorationModel.Screen s:model.screens.values()){
                 if(!s.captured)continue;
-                JSONObject st=new JSONObject().put("image",s.image).put("xml",s.xml).put("id",s.sig.structureKey+PerceptualHash.toHex(s.hash).substring(0,16))
+                JSONObject st=new JSONObject().put("image",s.image).put("xml",s.xml).put("id",s.sig.structureKey+PerceptualHash.toHex(s.hash).substring(0,16)+(observe?"-"+s.id:""))
                     .put("route_step",captureStep.containsKey(s.id)?captureStep.get(s.id):0).put("screen_id",s.id).put("title",s.title).put("section",s.section)
                     .put("depth",s.depth).put("visits",s.visits).put("route",new JSONArray(model.routeTo(s)));
                 JSONObject extra=captureMeta.get(s.id);
@@ -1052,7 +1354,7 @@ public final class Engine implements Runnable {
             }
             agent.put("states",states).put("edges",model.toJson().getJSONArray("edges"));
             agent.put("duplicate_frames_skipped",model.duplicateObservations).put("unique_screens",model.capturedCount())
-                .put("screens_found",model.screens.size()).put("actions",observe?0:model.actionsDone).put("stop_reason",model.stopReason)
+                .put("screens_found",model.screens.size()).put("actions",observe?scrolls:model.actionsDone).put("stop_reason",model.stopReason)
                 .put("duration_ms",meta().durationMs).put("avg_settle_ms",meta().avgSettleMs).put("max_settle_ms",meta().maxSettleMs);
             if(observe)agent.put("capture_requests",captureRequests).put("capture_rejected",captureRejected);
             else agent.put("navigation_actions",model.navigationActions).put("restarts",model.restarts).put("loops",model.loops)

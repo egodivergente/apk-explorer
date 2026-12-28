@@ -31,13 +31,13 @@
     <string name="search_app">Search apps</string>
     <string name="capture_limit">Capture limit</string>
     <string name="observe_only">Capture while I browse</string>
-    <string name="observe_hint">You move around the app and tap the floating button on each screen you want. APK Explorer taps nothing.</string>
+    <string name="observe_hint">You move around the app and tap the floating button on each screen you want. Two taps capture a long page, three record a video. APK Explorer taps nothing in the app; it only scrolls it when you ask for a long capture.</string>
     <string name="observe_hint_notification">You move around the app and choose each capture from the notification. APK Explorer taps nothing.</string>
     <string name="auto_run">Automatic run</string>
     <string name="resume_run">Resume %1$s</string>
-    <string name="active_observe">Move around %1$s: tap the floating button to capture, hold it to finish.</string>
+    <string name="active_observe">Move around %1$s. On the floating button: one tap captures, two make a long capture, three record a video. Hold it for the menu.</string>
     <string name="active_observe_notification">Move around %1$s and tap Capture in the notification.</string>
-    <string name="trigger_hint">Tap to capture. Hold to finish.</string>
+    <string name="trigger_hint">1 tap: capture. 2: long capture. 3: video. Hold: menu.</string>
     <string name="finish_and_save">Finish and save</string>
     <string name="active_auto">The run is happening on a virtual screen. You can keep using your phone.</string>
     <string name="stop_and_save">Stop and save</string>
@@ -52,7 +52,7 @@
     <string name="observe_ready_body">Open %1$s, move around as usual and tap Capture in the notification whenever a screen matters.</string>
     <string name="open_app">Open %1$s</string>
     <string name="overlay_title">A button to capture</string>
-    <string name="overlay_body">While the session lasts, a small button floats over the app: tap it to capture. Android asks you to allow it: find APK Explorer in the list and turn on “Display over other apps”.</string>
+    <string name="overlay_body">While the session lasts, a small button floats over the app. One tap captures, two scroll down and make a long capture, three record a video. Android asks you to allow it: find APK Explorer in the list and turn on “Display over other apps”.</string>
     <string name="use_notification">Use the notification</string>
     <string name="enable_floating">Turn on the floating button</string>
     <string name="start_interrupted">You left before it was ready. Start again and wait for the app to open.</string>
@@ -65,6 +65,29 @@
     <string name="capture_controls">Capture controls</string>
     <string name="capture">Capture</string>
     <string name="finish">Finish</string>
+    <string name="controls_menu">Menu</string>
+    <string name="capture_long">Long capture</string>
+    <string name="record_video">Record video</string>
+    <string name="hide_button">Hide button</string>
+    <string name="show_button">Show button</string>
+    <string name="button_hidden">Button hidden. Bring it back or finish from the notification.</string>
+    <string name="long_stop">Scrolling… Tap to stop</string>
+    <string name="long_stopping">Stopping…</string>
+    <string name="long_stop_action">Stop long capture</string>
+    <string name="rec_button">Recording. Tap to stop and save</string>
+    <string name="rec_notification">Recording video</string>
+    <string name="rec_stop">Stop video</string>
+    <string name="rec_failed">The video could not be recorded.</string>
+    <string name="rec_denied">No video: you did not allow the recording.</string>
+    <string name="rec_whole_screen">No video: choose “A single app” instead of the whole screen.</string>
+    <string name="rec_other_app">No video: choose the same app you are capturing.</string>
+    <string name="rec_nothing">No video: the app never showed up on screen.</string>
+    <string name="rec_limit">reached the maximum length</string>
+    <string name="rec_rotated">stopped when you turned the phone</string>
+    <string name="rec_left">stopped when you left the app</string>
+    <string name="rec_system">Android stopped it</string>
+    <string name="rec_cut">cut short by an error</string>
+    <string name="overlay_needed">To see the button, allow “Display over other apps”.</string>
 
     <!-- Shizuku -->
     <string name="link_install_title">You need Shizuku</string>
@@ -117,6 +140,12 @@
     <string name="checking">Opening…</string>
     <string name="open_capture">Open capture %1$d: %2$s</string>
     <string name="image_failed">This image could not be opened.</string>
+    <string name="kind_long">Long</string>
+    <string name="kind_video">Video %1$s</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="video_position">Position in the video</string>
+    <string name="video_failed">This video could not be opened.</string>
     <string name="previous">Previous</string>
     <string name="next">Next</string>
 
@@ -157,6 +186,9 @@
     <string name="select_all">Select all</string>
     <string name="include_trees">Include technical data (on-screen texts and run)</string>
     <string name="see_image">See image</string>
+    <string name="see_video">Watch video</string>
+    <string name="check_video">Videos start left out: watch it whole first</string>
+    <string name="export_warning_video">A video can show personal data for just a moment, and it is not checked for you. Watch it whole before sharing.</string>
     <string name="capture_number">Capture %1$d</string>
     <string name="include_capture">Include this capture</string>
     <string name="check_risks">Check: %1$s</string>

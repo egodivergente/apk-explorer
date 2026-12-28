@@ -22,6 +22,8 @@ public final class MainActivity extends Activity {
 
     private final ExplorerUi.State s=new ExplorerUi.State();
     private volatile IExplorer service;
+    /** Shizuku keeps an engine of the same version alive across updates, so it moves whenever the engine or its interface does. */
+    private static final int ENGINE_VERSION=BuildConfig.VERSION_CODE*100+1;
     private ExplorerUi screen;
     private SessionStore store;
     private String drawnPage="", engineMessage="", finishedId="", currentSession="", pendingArchiveId="", pendingMode="";
@@ -35,7 +37,7 @@ public final class MainActivity extends Activity {
     private final OnBackInvokedCallback toExplore=()->go("explore");
 
     // ---------- link with Shizuku ----------
-    private final Shizuku.UserServiceArgs serviceArgs=new Shizuku.UserServiceArgs(new ComponentName(BuildConfig.APPLICATION_ID,ExplorerService.class.getName())).daemon(false).processNameSuffix("engine").version(BuildConfig.VERSION_CODE);
+    private final Shizuku.UserServiceArgs serviceArgs=new Shizuku.UserServiceArgs(new ComponentName(BuildConfig.APPLICATION_ID,ExplorerService.class.getName())).daemon(false).processNameSuffix("engine").version(ENGINE_VERSION);
     private final ServiceConnection connection=new ServiceConnection(){
         public void onServiceConnected(ComponentName name,IBinder binder){
             if(destroyed)return;
@@ -90,6 +92,7 @@ public final class MainActivity extends Activity {
         home();
         final String restoreId=pendingArchiveId;
         io.execute(()->{
+            if(!CaptureControlsService.alive&&!CaptureControlsService.saving){File[] left=getCacheDir().listFiles((dir,name)->temporaryVideo(name));if(left!=null)for(File f:left)f.delete();}
             String problem="";
             try{store.migrateLegacy();}catch(Exception e){problem=getString(R.string.legacy_failed);}
             File restored=store.byId(restoreId),latest=restored!=null?restored:store.latest(),ref=store.reference();String failed=problem;
@@ -349,12 +352,15 @@ public final class MainActivity extends Activity {
         final IExplorer e=service;
         io.execute(()->{try{
             store.wipe();
-            File[] temporary=getCacheDir().listFiles((dir,name)->name.startsWith("export-review-"));if(temporary!=null)for(File f:temporary)f.delete();
+            File[] temporary=getCacheDir().listFiles((dir,name)->name.startsWith("export-review-")||temporaryVideo(name));if(temporary!=null)for(File f:temporary)f.delete();
             CaptureControlsService.savedArchive=null;
             boolean engineToo=e!=null&&e.clear();
             handler.post(()->{s.archive=null;s.reference=null;s.resumeInfo="";exportFile=null;finishedId=currentSession;home();showMessage(getString(engineToo?R.string.all_deleted:R.string.all_deleted_not_engine));});
         }catch(Exception ex){showMessage(ex.getMessage());}});
     }
+
+    /** Videos being recorded or watched; they only live in the cache while that lasts. */
+    private static boolean temporaryVideo(String name){return name.startsWith(VideoPane.PREFIX)||name.equals("recording.mp4")||name.equals("recording.png");}
 
     // ---------- export ----------
     private void reviewExport(File file){

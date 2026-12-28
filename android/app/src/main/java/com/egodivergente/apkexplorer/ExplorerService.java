@@ -39,6 +39,15 @@ public final class ExplorerService extends IExplorer.Stub {
         Engine e=engine;
         return e==null ? Engine.refused(Txt.t("no hay ninguna sesión en marcha","no session is running")) : e.requestCapture();
     }
+    /** Answers when it is saved, up to a few minutes later: never on a thread anyone else is waiting for. */
+    public String captureLong() {
+        Engine e=engine;
+        return e==null ? Engine.refused(Txt.t("no hay ninguna sesión en marcha","no session is running")) : e.requestLong();
+    }
+    public void endLong() { Engine e=engine; if(e!=null)e.endLong(); }
+    public String watch() { Engine e=engine; return e==null ? "{}" : e.watch(); }
+    public ParcelFileDescriptor receiveVideo(String about) { Engine e=engine; return e==null ? null : e.receiveVideo(about); }
+    public String videoResult() { Engine e=engine; return e==null ? Engine.refused(Txt.t("no hay ninguna sesión en marcha","no session is running")) : e.videoResult(); }
     /** "paquete|resumen" of the latest unfinished audit, or "". */
     public synchronized String resumable() {
         if(busy()) return "";

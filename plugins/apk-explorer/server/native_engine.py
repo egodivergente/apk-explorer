@@ -20,10 +20,10 @@ MIN_SDK = 34
 SESSION_TIMEOUT = 10 * 60
 MAX_SCREENS = 40
 REPORTS = ("agent.json", "route.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json")
-ENTRY = re.compile(r"screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\.(png|xml)|screen-[0-9]{4}\.(png|xml)")
+ENTRY = re.compile(r"screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\.(png|xml|mp4)|screen-[0-9]{4}\.(png|xml|mp4)")
 PACKAGE_NAME = re.compile(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+")
 APK_PATH = re.compile(r"/[\w./~=+-]+\.apk")
-MAX_ENTRY_BYTES = 40 * 1024 * 1024
+MAX_ENTRY_BYTES = 48 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 600 * 1024 * 1024
 
 
@@ -100,9 +100,12 @@ def bundle(folder):
             continue
         screen = {"number": len(screens) + 1, "title": state.get("title", ""), "image": str(folder / image),
                   "ui_tree": str(folder / xml) if ENTRY.fullmatch(xml) and (folder / xml).is_file() else None}
-        for key in ("section", "screen_id", "route", "depth", "route_step", "capture_mode"):
+        for key in ("section", "screen_id", "route", "depth", "route_step", "capture_mode", "kind", "duration_ms"):
             if key in state:
                 screen[key] = state[key]
+        video = state.get("video", "")
+        if ENTRY.fullmatch(video) and (folder / video).is_file():
+            screen["video"] = str(folder / video)
         screens.append(screen)
     manifest = {
         "schema_version": 1, "engine": "native", "status": report.get("status"), "package": report.get("package"),

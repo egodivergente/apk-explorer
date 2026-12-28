@@ -24,11 +24,18 @@ public final class GalleryView {
         final int index; final String image, title, section;
         /** Set when the shot lives in another session than the rest of the viewer. */
         ZipFile from;
+        /** "shot", "long" or "video", as the engine wrote it; empty in older sessions. */
+        String kind="",video=""; long ms;
         Shot(int index,String image,String title,String section){this.index=index;this.image=image;this.title=title;this.section=section;}
         Shot(ZipFile from,String image,String title){this(0,image,title,"");this.from=from;}
+        Shot of(JSONObject state){kind=state.optString("kind");video=state.optString("video");ms=state.optLong("duration_ms");return this;}
     }
 
     private GalleryView(){}
+
+    /** What a capture is besides a plain screenshot: "Long", "Video 0:12" or nothing. */
+    static String kind(Context a,String kind,long ms){return kind.equals("video")?a.getString(R.string.kind_video,VideoPane.clock(ms)):kind.equals("long")?a.getString(R.string.kind_long):"";}
+    static String named(Context a,Shot s){String kind=kind(a,s.kind,s.ms);return kind.isEmpty()?s.title:s.kind.equals("video")?kind:kind+" · "+s.title;}
 
     /** Groups states by section in capture order; replay and manual captures form one section. */
     static LinkedHashMap<String,List<Shot>> sections(JSONObject agent){
@@ -43,7 +50,7 @@ public final class GalleryView {
             if(section.isEmpty())section="General";
             String title=s.optString("title","");
             if(title.isEmpty())title=mode.equals("replay")?step(s.optInt("route_step",i)):Txt.t("Captura ","Capture ")+(i+1);
-            out.computeIfAbsent(section,k->new ArrayList<>()).add(new Shot(i,s.optString("image"),title,section));
+            out.computeIfAbsent(section,k->new ArrayList<>()).add(new Shot(i,s.optString("image"),title,section).of(s));
         }
         return out;
     }
@@ -147,14 +154,14 @@ public final class GalleryView {
         }
         private void bind(LinearLayout cell,Shot s){
             ImageView thumb=(ImageView)cell.getChildAt(0);TextView text=(TextView)cell.getChildAt(1);
-            text.setText((s.index+1)+". "+s.title);cell.setContentDescription(a.getString(R.string.open_capture,s.index+1,s.title));
+            text.setText((s.index+1)+". "+named(a,s));cell.setContentDescription(a.getString(R.string.open_capture,s.index+1,named(a,s)));
             cell.setOnClickListener(v->{press(v);open.accept(s);});
             thumb.setTag(s.image);
             Bitmap b=cache.get(s.image);thumb.setImageBitmap(b);
             if(b!=null||!loading.add(s.image))return;
             int side=thumb.getLayoutParams().height;
             try{io.execute(()->{
-                Bitmap decoded=decode(zip,s.image,side);
+                Bitmap decoded=thumb(zip,s.image,side);
                 a.runOnUiThread(()->{loading.remove(s.image);if(decoded!=null){cache.put(s.image,decoded);notifyDataSetChanged();}});
             });}catch(RejectedExecutionException ignored){}
         }
@@ -185,7 +192,9 @@ public final class GalleryView {
         Dialog dialog=fullScreen(a);
         LinearLayout root=column(a);
         TextView title=label(a,"",16,Color.WHITE);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(title);
-        ZoomImageView image=new ZoomImageView(a);root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
+        ZoomImageView image=new ZoomImageView(a);
+        VideoPane video=new VideoPane(a,image,()->title.setText(R.string.video_failed));
+        root.addView(video.stage,new LinearLayout.LayoutParams(-1,0,1));root.addView(video.bar);
         LinearLayout bar=new LinearLayout(a);root.addView(bar);
         Button prev=button(a,a.getString(R.string.previous)),next=button(a,a.getString(R.string.next)),close=button(a,a.getString(R.string.close));
         if(shots.size()<2){prev.setVisibility(View.GONE);next.setVisibility(View.GONE);}
@@ -195,17 +204,17 @@ public final class GalleryView {
         Runnable[] load=new Runnable[1];
         load[0]=()->{
             Shot s=shots.get(at[0]);
-            title.setText(shots.size()<2?s.title:(at[0]+1)+"/"+shots.size()+" · "+s.title);
+            title.setText(shots.size()<2?named(a,s):(at[0]+1)+"/"+shots.size()+" · "+named(a,s));
             prev.setEnabled(at[0]>0);next.setEnabled(at[0]<shots.size()-1);
-            image.setImageBitmap(null);image.setContentDescription(s.title);
+            image.setImageDrawable(null);image.setContentDescription(named(a,s));video.load(s.from==null?zip:s.from,s.video,io);
             int wanted=at[0];
-            try{io.execute(()->{Bitmap b=decode(s.from==null?zip:s.from,s.image,4096);a.runOnUiThread(()->{if(at[0]!=wanted||!dialog.isShowing())return;if(b==null)title.setText(R.string.image_failed);else image.setImageBitmap(b);});});}catch(RejectedExecutionException ignored){}
+            try{io.execute(()->{Drawable b=full(a,s.from==null?zip:s.from,s.image);a.runOnUiThread(()->{if(at[0]!=wanted||!dialog.isShowing())return;if(b==null)title.setText(R.string.image_failed);else image.setImageDrawable(b);});});}catch(RejectedExecutionException ignored){}
         };
         image.turn=step->{int to=at[0]+step;if(to<0||to>=shots.size())return;at[0]=to;tick(image);load[0].run();};
         prev.setOnClickListener(v->image.turn.accept(-1));
         next.setOnClickListener(v->image.turn.accept(1));
         close.setOnClickListener(v->{press(v);dialog.dismiss();});
-        dialog.setOnDismissListener(d->io.shutdownNow());
+        dialog.setOnDismissListener(d->{video.stop();io.shutdownNow();});
         dialog.setContentView(root);dialog.show();load[0].run();
     }
 
@@ -219,14 +228,69 @@ public final class GalleryView {
         }
     }
 
+    static final int MAX_SIDE=32768, STRIP=2048;
+    static final long MAX_PIXELS=40_000_000L;
+
+    /** Size of a PNG entry this app is willing to open, or null. */
+    private static BitmapFactory.Options bounds(ZipFile zip,String name)throws IOException{
+        if(!ArchiveValidator.safeName(name)||!name.endsWith(".png"))return null;
+        ZipEntry e=zip.getEntry(name);if(e==null)return null;
+        BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+        try(InputStream in=zip.getInputStream(e)){BitmapFactory.decodeStream(in,null,o);}
+        return o.outWidth<=0||o.outHeight<=0||o.outWidth>MAX_SIDE||o.outHeight>MAX_SIDE||(long)o.outWidth*o.outHeight>MAX_PIXELS?null:o;
+    }
+
+    /** A thumbnail. Of a long capture only the top is shown: whole it would be a line. */
+    static Bitmap thumb(ZipFile zip,String name,int side){
+        try{
+            BitmapFactory.Options size=bounds(zip,name);if(size==null)return null;
+            if(size.outHeight<size.outWidth*3)return decode(zip,name,side);
+            int high=size.outWidth*2;
+            BitmapRegionDecoder part;try(InputStream in=zip.getInputStream(zip.getEntry(name))){part=BitmapRegionDecoder.newInstance(in);}
+            if(part==null)return null;
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=1;while(high/(o.inSampleSize*2)>=side)o.inSampleSize*=2;
+            try{return part.decodeRegion(new Rect(0,0,size.outWidth,high),o);}finally{part.recycle();}
+        }catch(Exception|OutOfMemoryError ex){return null;}
+    }
+
+    /** The image to look at closely. A long capture keeps its real width, in strips no taller than a screen can draw. */
+    static Drawable full(Context a,ZipFile zip,String name){
+        try{
+            BitmapFactory.Options size=bounds(zip,name);if(size==null)return null;
+            if(size.outHeight<=4096){Bitmap b=decode(zip,name,4096);return b==null?null:new BitmapDrawable(a.getResources(),b);}
+            BitmapRegionDecoder parts;try(InputStream in=zip.getInputStream(zip.getEntry(name))){parts=BitmapRegionDecoder.newInstance(in);}
+            if(parts==null)return null;
+            try{
+                List<Bitmap> strips=new ArrayList<>();
+                BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.RGB_565;
+                // One shared row between strips, so no gap shows between them when they are drawn smaller.
+                for(int y=0;y<size.outHeight;y+=STRIP){
+                    if(Thread.currentThread().isInterrupted())return null;
+                    Bitmap b=parts.decodeRegion(new Rect(0,y,size.outWidth,Math.min(size.outHeight,y+STRIP+1)),o);
+                    if(b==null)return null;
+                    strips.add(b);
+                }
+                return new Strips(strips,size.outWidth,size.outHeight);
+            }finally{parts.recycle();}
+        }catch(Exception|OutOfMemoryError ex){return null;}
+    }
+
+    private static final class Strips extends Drawable {
+        private final List<Bitmap> strips; private final int w,h; private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+        Strips(List<Bitmap> strips,int w,int h){this.strips=strips;this.w=w;this.h=h;setBounds(0,0,w,h);}
+        public void draw(Canvas c){for(int i=0;i<strips.size();i++)if(!c.quickReject(0,i*STRIP,w,(i+1)*STRIP+1))c.drawBitmap(strips.get(i),null,new Rect(0,i*STRIP,w,i*STRIP+strips.get(i).getHeight()),paint);}
+        public int getIntrinsicWidth(){return w;}
+        public int getIntrinsicHeight(){return h;}
+        public void setAlpha(int alpha){paint.setAlpha(alpha);}
+        public void setColorFilter(ColorFilter f){paint.setColorFilter(f);}
+        public int getOpacity(){return PixelFormat.OPAQUE;}
+    }
+
     /** Decodes one PNG entry so that its longest side is at most maxSide, smoothly scaled. */
     static Bitmap decode(ZipFile zip,String name,int maxSide){
-        if(!ArchiveValidator.safeName(name)||!name.endsWith(".png"))return null;
         try{
-            ZipEntry e=zip.getEntry(name);if(e==null)return null;
-            BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
-            try(InputStream in=zip.getInputStream(e)){BitmapFactory.decodeStream(in,null,bounds);}
-            if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth>8192||bounds.outHeight>8192)return null;
+            BitmapFactory.Options bounds=bounds(zip,name);if(bounds==null)return null;
+            ZipEntry e=zip.getEntry(name);
             BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=1;
             while(Math.max(bounds.outWidth,bounds.outHeight)/(options.inSampleSize*2)>=maxSide)options.inSampleSize*=2;
             Bitmap b;try(InputStream in=zip.getInputStream(e)){b=BitmapFactory.decodeStream(in,null,options);}
@@ -241,36 +305,49 @@ public final class GalleryView {
     static final class ZoomImageView extends ImageView {
         private final Matrix matrix=new Matrix();
         private float scale=1f;
+        private final OverScroller glide; private int glideX,glideY;
         private final ScaleGestureDetector pinch;
         private final GestureDetector gestures;
         /** Asks for the previous (-1) or next (1) image after a sideways swipe on an image that is not zoomed. */
         java.util.function.IntConsumer turn=step->{};
         ZoomImageView(Activity a){
-            super(a);setScaleType(ScaleType.MATRIX);
+            super(a);setScaleType(ScaleType.MATRIX);glide=new OverScroller(a);
             pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
                 public boolean onScale(ScaleGestureDetector d){zoom(d.getScaleFactor(),d.getFocusX(),d.getFocusY());return true;}
             });
             gestures=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
-                public boolean onDown(MotionEvent e){return true;}
+                public boolean onDown(MotionEvent e){glide.forceFinished(true);return true;}
                 public boolean onScroll(MotionEvent e1,MotionEvent e2,float dx,float dy){if(scale>1f){matrix.postTranslate(-dx,-dy);clamp();}return true;}
                 public boolean onFling(MotionEvent e1,MotionEvent e2,float vx,float vy){
-                    if(e1==null||scale>1f||pinch.isInProgress()||e2.getPointerCount()>1)return false;
+                    if(e1==null||pinch.isInProgress()||e2.getPointerCount()>1)return false;
+                    if(scale>1f){glideX=glideY=0;glide.fling(0,0,Math.round(vx),Math.round(vy),-MAX_SIDE*4,MAX_SIDE*4,-MAX_SIDE*4,MAX_SIDE*4);postInvalidateOnAnimation();return true;}
                     float dx=e2.getX()-e1.getX();
                     if(Math.abs(dx)<dp(a,56)||Math.abs(dx)<Math.abs(e2.getY()-e1.getY())*1.5f)return false;
                     turn.accept(dx<0?1:-1);return true;
                 }
-                public boolean onDoubleTap(MotionEvent e){if(scale>1f)fit();else zoom(2.5f,e.getX(),e.getY());return true;}
+                public boolean onDoubleTap(MotionEvent e){if(scale>1f)whole();else zoom(tall()?wide():2.5f,e.getX(),e.getY());return true;}
             });
         }
         public void setImageBitmap(Bitmap b){super.setImageBitmap(b);post(this::fit);}
+        public void setImageDrawable(Drawable d){super.setImageDrawable(d);post(this::fit);}
+        public void computeScroll(){
+            if(!glide.computeScrollOffset())return;
+            matrix.postTranslate(glide.getCurrX()-glideX,glide.getCurrY()-glideY);glideX=glide.getCurrX();glideY=glide.getCurrY();
+            clamp();postInvalidateOnAnimation();
+        }
         protected void onSizeChanged(int w,int h,int ow,int oh){super.onSizeChanged(w,h,ow,oh);fit();}
         public boolean onTouchEvent(MotionEvent e){
             pinch.onTouchEvent(e);gestures.onTouchEvent(e);
             if(scale>1f)getParent().requestDisallowInterceptTouchEvent(true);
             return true;
         }
-        private void fit(){
-            matrix.reset();scale=1f;
+        /** A long capture opens at the width of the screen, from its top; anything else opens whole. */
+        private void fit(){whole();if(tall()&&wide()>1.2f){zoom(wide(),getWidth()/2f,0);matrix.postTranslate(0,MAX_SIDE*4f);clamp();}}
+        private boolean tall(){return getDrawable()!=null&&getDrawable().getIntrinsicHeight()>=3f*getDrawable().getIntrinsicWidth();}
+        /** Zoom at which the image takes the whole width. */
+        private float wide(){float dw=getDrawable().getIntrinsicWidth(),dh=getDrawable().getIntrinsicHeight();return getWidth()==0||getHeight()==0?1f:Math.max(1f,getWidth()*dh/(dw*getHeight()));}
+        private void whole(){
+            glide.forceFinished(true);matrix.reset();scale=1f;
             if(getDrawable()==null||getWidth()==0){setImageMatrix(matrix);return;}
             float dw=getDrawable().getIntrinsicWidth(),dh=getDrawable().getIntrinsicHeight();
             float s=Math.min(getWidth()/dw,getHeight()/dh);
@@ -278,8 +355,8 @@ public final class GalleryView {
             setImageMatrix(matrix);
         }
         private void zoom(float factor,float x,float y){
-            float target=Math.max(1f,Math.min(6f,scale*factor));
-            if(target==1f){fit();return;}
+            float target=Math.max(1f,Math.min(getDrawable()==null?1f:Math.max(6f,3f*wide()),scale*factor));
+            if(target==1f){whole();return;}
             matrix.postScale(target/scale,target/scale,x,y);scale=target;clamp();
         }
         private void clamp(){

@@ -27,13 +27,13 @@
     <string name="search_app">Buscar una app</string>
     <string name="capture_limit">Límite de capturas</string>
     <string name="observe_only">Capturar mientras navego</string>
-    <string name="observe_hint">Tú te mueves por la app y tocas el botón flotante en cada pantalla que quieras. APK Explorer no pulsa nada.</string>
+    <string name="observe_hint">Tú te mueves por la app y tocas el botón flotante en cada pantalla que quieras. Dos toques capturan una página larga y tres graban un vídeo. APK Explorer no pulsa nada en la app; solo la desplaza cuando pides una captura larga.</string>
     <string name="observe_hint_notification">Tú te mueves por la app y eliges cada captura desde la notificación. APK Explorer no pulsa nada.</string>
     <string name="auto_run">Recorrido automático</string>
     <string name="resume_run">Seguir con %1$s</string>
-    <string name="active_observe">Muévete por %1$s: toca el botón flotante para capturar y mantenlo pulsado para terminar.</string>
+    <string name="active_observe">Muévete por %1$s. En el botón flotante, un toque captura, dos hacen una captura larga y tres graban un vídeo. Mantenlo pulsado para ver el menú.</string>
     <string name="active_observe_notification">Muévete por %1$s y pulsa Capturar en la notificación.</string>
-    <string name="trigger_hint">Toca para capturar. Mantén pulsado para terminar.</string>
+    <string name="trigger_hint">1 toque: captura. 2: captura larga. 3: vídeo. Mantener: menú.</string>
     <string name="finish_and_save">Finalizar y guardar</string>
     <string name="active_auto">El recorrido va en una pantalla virtual. Puedes seguir usando el móvil.</string>
     <string name="stop_and_save">Detener y guardar</string>
@@ -48,7 +48,7 @@
     <string name="observe_ready_body">Abre %1$s, úsala como siempre y pulsa Capturar en la notificación cuando una pantalla te interese.</string>
     <string name="open_app">Abrir %1$s</string>
     <string name="overlay_title">Un botón para capturar</string>
-    <string name="overlay_body">Mientras dura la sesión, un botón pequeño flota sobre la app: tócalo para capturar. Android te pide permitirlo: busca APK Explorer en la lista y activa «Mostrar sobre otras aplicaciones».</string>
+    <string name="overlay_body">Mientras dura la sesión, un botón pequeño flota sobre la app. Un toque captura, dos desplazan la pantalla y hacen una captura larga, y tres graban un vídeo. Android te pide permitirlo: busca APK Explorer en la lista y activa «Mostrar sobre otras aplicaciones».</string>
     <string name="use_notification">Usar la notificación</string>
     <string name="enable_floating">Activar el botón flotante</string>
     <string name="start_interrupted">Saliste antes de que estuviera listo. Empieza otra vez y espera a que se abra la app.</string>
@@ -61,6 +61,29 @@
     <string name="capture_controls">Controles de captura</string>
     <string name="capture">Capturar</string>
     <string name="finish">Terminar</string>
+    <string name="controls_menu">Menú</string>
+    <string name="capture_long">Captura larga</string>
+    <string name="record_video">Grabar vídeo</string>
+    <string name="hide_button">Ocultar botón</string>
+    <string name="show_button">Mostrar botón</string>
+    <string name="button_hidden">Botón oculto. Recupéralo o termina desde la notificación.</string>
+    <string name="long_stop">Desplazando… Toca para parar</string>
+    <string name="long_stopping">Parando…</string>
+    <string name="long_stop_action">Parar captura larga</string>
+    <string name="rec_button">Grabando. Toca para parar y guardar</string>
+    <string name="rec_notification">Grabando vídeo</string>
+    <string name="rec_stop">Parar vídeo</string>
+    <string name="rec_failed">No se pudo grabar el vídeo.</string>
+    <string name="rec_denied">Sin vídeo: no has permitido la grabación.</string>
+    <string name="rec_whole_screen">Sin vídeo: elige «Una sola app» en vez de toda la pantalla.</string>
+    <string name="rec_other_app">Sin vídeo: elige la misma app que estás capturando.</string>
+    <string name="rec_nothing">Sin vídeo: la app no llegó a verse.</string>
+    <string name="rec_limit">llegó a la duración máxima</string>
+    <string name="rec_rotated">se paró al girar el móvil</string>
+    <string name="rec_left">se paró al salir de la app</string>
+    <string name="rec_system">lo paró Android</string>
+    <string name="rec_cut">se cortó por un error</string>
+    <string name="overlay_needed">Para ver el botón, permite «Mostrar sobre otras aplicaciones».</string>
 
     <!-- Shizuku -->
     <string name="link_install_title">Hace falta Shizuku</string>
@@ -113,6 +136,12 @@
     <string name="checking">Abriendo…</string>
     <string name="open_capture">Abrir captura %1$d: %2$s</string>
     <string name="image_failed">No se pudo abrir esta imagen.</string>
+    <string name="kind_long">Larga</string>
+    <string name="kind_video">Vídeo %1$s</string>
+    <string name="play">Reproducir</string>
+    <string name="pause">Pausar</string>
+    <string name="video_position">Posición en el vídeo</string>
+    <string name="video_failed">No se pudo abrir este vídeo.</string>
     <string name="previous">Anterior</string>
     <string name="next">Siguiente</string>
 
@@ -150,6 +179,9 @@
     <string name="select_all">Seleccionar todas</string>
     <string name="include_trees">Incluir datos técnicos (textos de pantalla y recorrido)</string>
     <string name="see_image">Ver imagen</string>
+    <string name="see_video">Ver vídeo</string>
+    <string name="check_video">Los vídeos empiezan fuera: míralo entero antes</string>
+    <string name="export_warning_video">Un vídeo puede mostrar datos personales solo un instante, y nadie lo revisa por ti. Míralo entero antes de compartirlo.</string>
     <string name="capture_number">Captura %1$d</string>
     <string name="include_capture">Incluir esta captura</string>
     <string name="check_risks">Revisa: %1$s</string>

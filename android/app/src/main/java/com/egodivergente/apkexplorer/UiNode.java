@@ -13,6 +13,8 @@ public final class UiNode {
     public boolean inClickable;
     /** Selected or checked state of the node or of a descendant (filter chips, tabs). */
     public boolean stateOn;
+    /** It scrolls, but only sideways: a carousel, a pager. */
+    public boolean sideways;
     /** Node is a progress / spinner indicator. */
     public boolean progress;
 

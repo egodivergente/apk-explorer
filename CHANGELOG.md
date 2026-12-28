@@ -4,7 +4,13 @@ Versiones de la app Android. La herramienta de PC y el plugin para agentes se pu
 
 ## Sin publicar
 
-- **Capturar mientras navego** tiene un botón flotante: tócalo para capturar la pantalla, arrástralo si estorba y mantenlo pulsado para «Finalizar y guardar». Lleva la cuenta de capturas, se quita antes de cada una para no salir en la imagen y desaparece al acabar la sesión. Necesita el permiso «Mostrar sobre otras aplicaciones»; sin él, todo se hace desde la notificación, como antes.
+- **Capturar mientras navego** tiene un botón flotante. Arrástralo si estorba; lleva la cuenta de capturas, no sale en las imágenes y desaparece al acabar la sesión.
+  - **Un toque** guarda la pantalla, siempre, aunque sea igual que la anterior. Antes una pantalla repetida se descartaba.
+  - **Dos toques** hacen una captura larga: APK Explorer desplaza el contenido hacia abajo desde donde estás y lo une en una sola imagen. Se para al final, cuando no puede unir un tramo con seguridad o cuando vuelves a tocar, y guarda hasta donde llegó.
+  - **Tres toques** graban un vídeo MP4 sin sonido de la app. Android te pide elegirla cada vez. Un toque lo detiene y lo guarda; la sesión sigue.
+  - **Mantenerlo pulsado** abre el menú: «Finalizar y guardar» u «Ocultar botón», que lo quita sin cerrar la sesión. Para recuperarlo, usa la notificación.
+- Las capturas largas y los vídeos salen en la galería y en la exportación. Los vídeos vienen sin marcar: míralos antes de incluirlos.
+- El botón necesita el permiso «Mostrar sobre otras aplicaciones»; sin él, la notificación sirve para capturar y terminar, como antes, pero no hay captura larga ni vídeo.
 - Con el botón flotante, la app elegida se abre sola al empezar.
 - Al terminar una captura manual ya no queda la notificación, y cerrar APK Explorer desde recientes también la termina y guarda.
 - El recorrido automático ya no corta las letras de las apps hechas con React Native: la pantalla virtual usa la densidad del móvil. Las capturas siguen midiendo 720×1600.

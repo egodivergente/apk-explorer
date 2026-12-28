@@ -64,6 +64,15 @@ La misma respuesta en inglés:
 
 > Controls, in the notification and in an optional floating button, for an inspection the user has started. While the session lasts, they let the user capture the current screen and stop the inspection without going back to APK Explorer. It starts when the user taps the button and ends with the session. No other service type describes these controls. *If deferred*, the user is already in the other app and has nothing to capture with. *If interrupted*, the session goes on with no visible way to stop it.
 
+### `mediaProjection`: el vídeo que pide la persona
+
+- **Caso de uso**: grabar un vídeo corto, sin sonido, de la app que la persona está inspeccionando.
+- **Qué hace**: empieza al tocar tres veces el botón flotante, después de que Android pida permiso y la persona elija la app. Se ve «REC» con la duración. Termina con un toque, a los 3 minutos o al acabar la sesión. El tipo solo se usa mientras dura la grabación.
+- **Si se aplaza**: se pierde lo que la persona quería grabar.
+- **Si se interrumpe**: el vídeo se detiene y se guarda hasta ahí.
+
+Falta grabar el vídeo de demostración que pide Play para este tipo.
+
 ## Publicar una versión
 
 1. Subir `versionCode` y `versionName` en `app/build.gradle`, anotar el cambio en [`CHANGELOG.md`](../../CHANGELOG.md) y escribir `changelogs/<versionCode>.txt` en los dos idiomas (500 caracteres como máximo).

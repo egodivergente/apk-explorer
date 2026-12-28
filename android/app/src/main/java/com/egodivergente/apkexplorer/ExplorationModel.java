@@ -151,6 +151,24 @@ public final class ExplorationModel {
         return seen;
     }
 
+    /**
+     * A capture the person asked for: always a screen of its own, even when it is identical to one already stored. The
+     * comparison of {@link #observe} is only for exploring alone.
+     */
+    public Screen manual(ScreenSignature sig, long[] hash, List<Candidate> cands, String title, boolean looseTitle, String heading, String sectionHint) {
+        observations++;
+        Screen s = new Screen();
+        s.id = String.format(Locale.ROOT, "s%03d", screens.size() + 1);
+        s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = titleOr(title, looseTitle, "");
+        s.section = sectionHint != null && !sectionHint.isEmpty() ? sectionHint : slug(s.title);
+        screens.put(s.id, s);
+        registerActs(s, cands);
+        if (landing.isEmpty()) landing = s.id;
+        visitedPath.add(s.id);
+        current = s.id;
+        return s;
+    }
+
     private void resolve(Pending p, Screen from, Screen to, boolean isNew) {
         Edge e = new Edge();
         e.from = p.from; e.to = to.id; e.key = p.actKey; e.label = p.label; e.step = actionsDone;
