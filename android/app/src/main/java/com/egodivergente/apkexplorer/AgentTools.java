@@ -54,6 +54,9 @@ final class AgentTools implements McpServer.Tools {
             case "explore": return start(false, a);
             case "observe": return start(true, a);
             case "replay": return replay(a);
+            case "start_audit": return startAudit(a);
+            case "get_audit": return getAudit(a);
+            case "compare_audits": return compareAudits(a);
             case "capture": return capture(a);
             case "status": return status(a);
             case "stop": return stop(a);
@@ -156,6 +159,19 @@ final class AgentTools implements McpServer.Tools {
     }
 
     private Result replay(JSONObject a) throws Exception {
+        String plan = planOf(a), pkg = planPackage(plan);
+        checkAllowed(pkg);
+        Engine e;
+        try { e = new Engine(context, pkg, plan); }
+        catch (IOException ex) { throw new ToolError(ex.getMessage()); }
+        return launch(e);
+    }
+    private static String planPackage(String plan) throws ToolError {
+        try { return ActionPolicy.parsePlan(plan, null).optString("package"); }
+        catch (IllegalArgumentException e) { throw new ToolError(e.getMessage()); }
+    }
+    /** What to repeat: a finished session of this server or the content of an export. */
+    private String planOf(JSONObject a) throws Exception {
         String plan;
         if (a.has("route")) {
             Object r = a.get("route");
@@ -176,16 +192,37 @@ final class AgentTools implements McpServer.Tools {
             JSONObject parsed = new JSONObject(new String(Files.readAllBytes(route.toPath()), StandardCharsets.UTF_8));
             plan = ActionPolicy.withCaptureSteps(parsed, report.optJSONArray("states")).toString();
         }
-        String pkg;
-        try {
-            JSONObject parsed = ActionPolicy.parsePlan(plan, null);
-            pkg = parsed.getString("package");
-        } catch (IllegalArgumentException e) { throw new ToolError(e.getMessage()); }
-        checkAllowed(pkg);
+        return plan;
+    }
+
+    // ---------- audits ----------
+    private Result startAudit(JSONObject a) throws Exception {
+        AuditRequest r = AgentAudit.request(a, AgentAudit.mode(a).equals("replay") ? planOf(a) : "");
+        checkAllowed(r.pkg);
         Engine e;
-        try { e = new Engine(context, pkg, plan); }
+        try { e = Engine.audit(context, r); }
         catch (IOException ex) { throw new ToolError(ex.getMessage()); }
         return launch(e);
+    }
+
+    /** The technical files of a finished audit, checked the same way as those of an archive. */
+    private Map<String, JSONObject> audit(String id) throws Exception {
+        Engine e = live(id);
+        if (e != null && !ended(e)) throw new ToolError(Txt.t("Esa sesión sigue en marcha: espera con status o llama a stop.", "That session is still running: wait with status or call stop."));
+        File folder = readable(id);
+        JSONObject report = AgentSessions.report(folder);
+        Map<String, JSONObject> f = AgentAudit.read(folder, report == null ? null : report.optString("package"));
+        if (!f.containsKey(AuditFiles.ISSUES)) throw new ToolError(Txt.t("Esa sesión no es una auditoría terminada: empieza una con start_audit.", "That session is not a finished audit: start one with start_audit."));
+        return f;
+    }
+    private Result getAudit(JSONObject a) throws Exception {
+        String id = AgentPolicy.sessionArg(a, "session_id");
+        return Result.json(AgentAudit.part(audit(id), a).put("session_id", id));
+    }
+    private Result compareAudits(JSONObject a) throws Exception {
+        String before = AgentPolicy.sessionArg(a, "before"), after = AgentPolicy.sessionArg(a, "after");
+        if (before.equals(after)) throw new ToolError(Txt.t("Son la misma sesión.", "Both are the same session."));
+        return Result.json(AgentAudit.compare(audit(before), audit(after), a.optString("issue_id").trim()).put("before", before).put("after", after));
     }
 
     private Result launch(Engine e) throws Exception {
@@ -296,7 +333,7 @@ final class AgentTools implements McpServer.Tools {
         String answer = e.requestCapture();
         JSONObject s = e.statusData();
         return Result.json(new JSONObject().put("result", answer).put("captured", answer.startsWith(Txt.t("Capturada ", "Captured ")))
-                .put("refused", Engine.isRefusal(answer)).put("captures", s.optInt("captures")).put("max", s.optInt("max")));
+                .put("refused", Engine.isRefusal(answer)).put("captures", s.optInt("captures")));
     }
 
     private Result delete(JSONObject a) throws Exception {

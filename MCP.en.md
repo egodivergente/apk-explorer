@@ -55,7 +55,7 @@ Check the connection before setting up the agent:
 python pc/apk_explorer_mcp.py --check
 ```
 
-It answers with the phone, the version, which apps can be explored and the 13 tools.
+It answers with the phone, the version, which apps can be explored and the 16 tools.
 
 **Claude Code:**
 

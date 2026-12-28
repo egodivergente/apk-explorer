@@ -55,7 +55,7 @@ Comprueba la conexión antes de configurar el agente:
 python pc/apk_explorer_mcp.py --check
 ```
 
-Responde con el móvil, la versión, qué apps se pueden explorar y las 13 herramientas.
+Responde con el móvil, la versión, qué apps se pueden explorar y las 16 herramientas.
 
 **Claude Code:**
 

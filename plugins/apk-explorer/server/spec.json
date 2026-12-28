@@ -1,6 +1,6 @@
 {
  "version": "1.1.0",
- "instructions": "APK Explorer captures the screens of Android apps on this phone for visual review.\nAutomatic flow: list_apps, explore(package), then status(session_id, wait_seconds=50) until state is finished or error, then get_overview and get_screen(number) to look at each capture. To compare after a change: replay(reference_session_id) on the new build and look at the same numbers.\nManual flow: observe(package), the person navigates the app on the main screen and you call capture for each screen.\nexplore uses the installed app with the person's real data on a virtual display. It avoids buying, sending, deleting, toggles and text fields, but no rule is perfect. Only debuggable apps, or the ones the person allowed with --allow, can be explored; never change that configuration yourself.\nText fields and passwords are painted black; everything else visible is not hidden, and every image you fetch goes to your model provider. Coverage is always partial: never claim an app was fully explored, and treat a black or foreign screen as not reviewed.\nMessages from the engine are in the phone's language.",
+ "instructions": "APK Explorer captures the screens of Android apps on this phone for visual review.\nAutomatic flow: list_apps, explore(package), then status(session_id, wait_seconds=50) until state is finished or error, then get_overview and get_screen(number) to look at each capture. To compare after a change: replay(reference_session_id) on the new build and look at the same numbers.\nAudit flow: start_audit(package) works like explore and also measures and analyses; when it ends, get_audit lists the issues, each with steps, evidence, confidence and limits, and get_screen shows the place. An issue is a lead to confirm on its capture, not a verdict. To check a fix: start_audit(mode=replay, reference_session_id) on the new build, then compare_audits(before, after): only resuelta means the same place was visited again and the issue was gone; sin_comprobar means nobody looked. Change source code only in a project the person authorised, on a branch of its own.\nManual flow: observe(package), the person navigates the app on the main screen and you call capture for each screen.\nexplore uses the installed app with the person's real data on a virtual display. It avoids buying, sending, deleting, toggles and text fields, but no rule is perfect. Only debuggable apps, or the ones the person allowed with --allow, can be explored; never change that configuration yourself.\nText fields and passwords are painted black; everything else visible is not hidden, and every image you fetch goes to your model provider. Coverage is always partial: never claim an app was fully explored, and treat a black or foreign screen as not reviewed.\nMessages from the engine are in the phone's language.",
  "tools": [
   {
    "name": "list_apps",
@@ -26,7 +26,7 @@
   {
    "name": "explore",
    "title": "Explore an app",
-   "description": "Start an automatic run of an allowed app on a virtual display (720x1600 px, 320 dpi) while the person keeps using the phone. It opens the installed app with its real data and session, presses menus, tabs and items, and captures each new screen. Returns a session_id at once; call status with wait_seconds until it ends. One session at a time per phone. Runs stop after 8 minutes or 160 actions.",
+   "description": "Start an automatic run of an allowed app on a virtual display (720x1600 px, 320 dpi) while the person keeps using the phone. It opens the installed app with its real data and session, presses menus, tabs and items, and captures each new screen. Returns a session_id at once; call status with wait_seconds until it ends. One session at a time per phone. It ends when nothing is left to explore, at max_screens, or after 8 minutes or 160 actions without a new screen.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -36,9 +36,8 @@
      },
      "max_screens": {
       "type": "integer",
-      "description": "Captures to take, 1-20 (default 12)",
-      "minimum": 1,
-      "maximum": 20
+      "description": "Most captures to keep, any whole number from 1 (default 12)",
+      "minimum": 1
      }
     },
     "additionalProperties": false,
@@ -56,19 +55,13 @@
   {
    "name": "observe",
    "title": "Observe the main screen",
-   "description": "Start a manual session on the phone's main screen: nothing is opened or pressed. The person navigates the app and you call capture for each screen they want. Captures are refused while another app or a system window is in front.",
+   "description": "Start a manual session on the phone's main screen: nothing is opened or pressed. The person navigates the app and you call capture for each screen they want. Captures are refused while another app or a system window is in front. There is no maximum: it goes on until stop.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "package": {
       "type": "string",
       "description": "Package name of the app the person will use"
-     },
-     "max_screens": {
-      "type": "integer",
-      "description": "Captures allowed, 1-20 (default 12)",
-      "minimum": 1,
-      "maximum": 20
      }
     },
     "additionalProperties": false,
@@ -264,7 +257,7 @@
   {
    "name": "replay",
    "title": "Repeat a run",
-   "description": "Repeat a finished explore session on the app as it is installed now, keeping a screen at the same steps, to compare before and after a change. Give reference_session_id, or route with the content of agent.json from an exported ZIP (route.json alone keeps a screen at every step and is refused when that is over 20). Returns a new session_id.",
+   "description": "Repeat a finished explore session on the app as it is installed now, keeping a screen at the same steps, to compare before and after a change. Give reference_session_id, or route with the content of agent.json from an exported ZIP (route.json alone keeps a screen at every step). Returns a new session_id.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -284,6 +277,149 @@
     "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": true
+   }
+  },
+  {
+   "name": "start_audit",
+   "title": "Full audit",
+   "description": "Start a full audit of an allowed app: a run that also measures times, frames, CPU and memory, reads the app's own errors and analyses each capture and the navigation. mode explore (default) presses by itself with the same safety rules as explore; observe is for the person to navigate and has no maximum of captures; replay repeats a reference run, and with rounds repeats it in a row to see whether memory grows. It measures only while it runs and changes no phone setting. Returns a session_id at once; follow it with status, then get_audit.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "package": {
+      "type": "string",
+      "description": "Package name; not needed with replay"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "explore",
+       "observe",
+       "replay"
+      ],
+      "description": "explore (default), observe or replay"
+     },
+     "max_captures": {
+      "type": "integer",
+      "description": "explore only: most captures to keep, any whole number from 1 (default 12)",
+      "minimum": 1
+     },
+     "reference_session_id": {
+      "type": "string",
+      "description": "replay only: a finished session to repeat"
+     },
+     "route": {
+      "type": "object",
+      "description": "replay only: agent.json of an export (or its route.json)"
+     },
+     "rounds": {
+      "type": "integer",
+      "description": "replay only: times in a row, 1-50 (default 1)",
+      "minimum": 1,
+      "maximum": 50
+     }
+    },
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "get_audit",
+   "title": "Read an audit",
+   "description": "Results of a finished audit. part summary (default): counts, coverage, main figures, environment and what could not be measured. part issues: the issues, most serious first, with steps, evidence, confidence and limits; filter by severity, area or issue_id. The other parts return that technical file; long lists are cut to limit and say how many there were. Codes are in Spanish: alta, media, baja, info.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "description": "Audit session id"
+     },
+     "part": {
+      "type": "string",
+      "enum": [
+       "summary",
+       "issues",
+       "performance",
+       "navigation",
+       "errors",
+       "accessibility",
+       "environment"
+      ],
+      "description": "What to read (default summary)"
+     },
+     "severity": {
+      "type": "string",
+      "enum": [
+       "alta",
+       "media",
+       "baja",
+       "info"
+      ],
+      "description": "issues: only this severity and worse"
+     },
+     "area": {
+      "type": "string",
+      "description": "issues: only this area, e.g. visual, accesibilidad, interaccion, rendimiento, estabilidad"
+     },
+     "issue_id": {
+      "type": "string",
+      "description": "issues: only this one"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Most entries of each list (default 40)",
+      "minimum": 1,
+      "maximum": 500
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "session_id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "compare_audits",
+   "title": "Compare two audits",
+   "description": "Two audits of the same app, before and after a change. Issues come as nueva, sigue, resuelta (gone, and the same place was visited again), sin_comprobar (that place was not visited again: unknown) or sin_comparar (not visited before). Also the figures that got better or worse beyond noise and what differed around the app; same_conditions false means part of the change may come from there.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "before": {
+      "type": "string",
+      "description": "Session id of the first audit"
+     },
+     "after": {
+      "type": "string",
+      "description": "Session id of the second audit"
+     },
+     "issue_id": {
+      "type": "string",
+      "description": "Only this issue: whether it is fixed"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "before",
+     "after"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
    }
   },
   {

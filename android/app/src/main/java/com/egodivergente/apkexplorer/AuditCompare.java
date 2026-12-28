@@ -92,6 +92,12 @@ final class AuditCompare {
         return false;
     }
 
+    /** The figures two audits are compared by, of one alone. */
+    static JSONArray figures(Map<String, JSONObject> f) {
+        JSONArray l = new JSONArray();
+        for (Object[] m : measures(f, f)) if (!Double.isNaN((Double) m[1])) l.put(AuditFiles.of("metric", m[0], "value", m[1], "unit", m[3]));
+        return l;
+    }
     /** Name, before, after, unit and the least change worth telling. */
     private static List<Object[]> measures(Map<String, JSONObject> a, Map<String, JSONObject> b) {
         List<Object[]> l = new ArrayList<>();

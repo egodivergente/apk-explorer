@@ -1898,7 +1898,14 @@ public final class Engine implements Runnable {
         Object activityThread=Class.forName("android.app.ActivityThread").getMethod("systemMain").invoke(null);
         Context ctx=(Context)activityThread.getClass().getMethod("getSystemContext").invoke(activityThread);
         Engine e;
-        if(args.length>3&&args[3].equals("resume"))e=new Engine(ctx,args[0],Integer.parseInt(args[1]),true);
+        if(args.length>4&&args[3].equals("audit")){
+            AuditRequest r;
+            try{r=AuditRequest.parse(new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[4])),StandardCharsets.UTF_8));}
+            catch(IllegalArgumentException x){System.out.println(x.getMessage());System.exit(2);return;}
+            // Nobody can ask for a capture from here: a manual audit is the app's or the MCP server's.
+            if(r.mode.equals("observe")||!r.pkg.equals(args[0])){System.out.println("audit: explore or replay of the same package");System.exit(2);return;}
+            e=audit(ctx,r);
+        }else if(args.length>3&&args[3].equals("resume"))e=new Engine(ctx,args[0],Integer.parseInt(args[1]),true);
         else if(args.length>3)e=new Engine(ctx,args[0],new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[3])),StandardCharsets.UTF_8));
         else e=new Engine(ctx,args[0],Integer.parseInt(args[1]));
         // One-shot runs from a computer (explorer.py --inspect, replay_capture.py): the archive is what they keep, so the
