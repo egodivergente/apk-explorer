@@ -6,7 +6,7 @@ La app Android de [APK Explorer](../README.md): captura las pantallas de tus app
 
 ## Qué hace
 
-- **Capturar mientras navego:** tú te mueves por la app y pulsas **Capturar** en la notificación. APK Explorer no pulsa nada. Si la app no está delante o algo la tapa, no captura.
+- **Capturar mientras navego:** tú te mueves por la app y tocas el botón flotante en cada pantalla que quieras. Mantenlo pulsado para terminar y guardar. Si no permites mostrarlo sobre otras aplicaciones, usa **Capturar** en la notificación. APK Explorer no pulsa nada. Si la app no está delante o algo la tapa, no captura.
 - **Recorrido automático:** abre la app en una pantalla virtual y pulsa menús, pestañas y detalles por su cuenta, mientras tú sigues usando el móvil. Evita comprar, enviar, borrar y cambiar ajustes. Se detiene al llegar al límite que elijas (6, 12 o 20 capturas), cuando no quedan acciones seguras, tras 18 acciones seguidas sin pantallas nuevas, a los 8 minutos o a las 160 acciones.
 - **Resultados:** una galería por sesión y un historial con todas las sesiones guardadas.
 - **Comparar:** marca una sesión como referencia, repite el mismo recorrido tras actualizar la app y mira cada pantalla antes y después.

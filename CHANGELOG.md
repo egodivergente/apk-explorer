@@ -4,6 +4,9 @@ Versiones de la app Android. La herramienta de PC y el plugin para agentes se pu
 
 ## Sin publicar
 
+- **Capturar mientras navego** tiene un botón flotante: tócalo para capturar la pantalla, arrástralo si estorba y mantenlo pulsado para «Finalizar y guardar». Lleva la cuenta de capturas, se quita antes de cada una para no salir en la imagen y desaparece al acabar la sesión. Necesita el permiso «Mostrar sobre otras aplicaciones»; sin él, todo se hace desde la notificación, como antes.
+- Con el botón flotante, la app elegida se abre sola al empezar.
+- Al terminar una captura manual ya no queda la notificación, y cerrar APK Explorer desde recientes también la termina y guarda.
 - El recorrido automático ya no corta las letras de las apps hechas con React Native: la pantalla virtual usa la densidad del móvil. Las capturas siguen midiendo 720×1600.
 - `explorer.py --virtual` usa también la densidad del móvil si no indicas `--virtual-size`; ahí las capturas salen al tamaño real de esa pantalla, por ejemplo 1264×2800 a 560 ppp.
 

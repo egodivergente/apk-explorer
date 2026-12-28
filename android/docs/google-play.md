@@ -54,15 +54,15 @@ Sin esto, la revisión se queda en la pantalla que pide Shizuku.
 
 ### `specialUse`: los controles de la sesión
 
-- **Caso de uso**: controles en la notificación para una inspección que la persona ha iniciado.
-- **Qué hace**: mientras dura la sesión, la notificación permite capturar la pantalla actual y detener la inspección sin volver a APK Explorer. Empieza cuando la persona pulsa el botón y termina con la sesión. Ningún otro tipo de servicio describe estos controles.
+- **Caso de uso**: controles, en la notificación y en un botón flotante opcional, para una inspección que la persona ha iniciado.
+- **Qué hace**: mientras dura la sesión, la notificación y el botón flotante permiten capturar la pantalla actual y detener la inspección sin volver a APK Explorer. Empieza cuando la persona pulsa el botón y termina con la sesión. Ningún otro tipo de servicio describe estos controles.
 - **Si se aplaza**: la persona ya está en la otra app y no tendría con qué capturar.
 - **Si se interrumpe**: la sesión sigue sin una forma visible de detenerla.
 - **Vídeo**: <https://egodivergente.com/apk-explorer/play/controles.mp4>
 
 La misma respuesta en inglés:
 
-> Notification controls for an inspection the user has started. While the session lasts, the notification lets the user capture the current screen and stop the inspection without going back to APK Explorer. It starts when the user taps the button and ends with the session. No other service type describes these controls. *If deferred*, the user is already in the other app and has nothing to capture with. *If interrupted*, the session goes on with no visible way to stop it.
+> Controls, in the notification and in an optional floating button, for an inspection the user has started. While the session lasts, they let the user capture the current screen and stop the inspection without going back to APK Explorer. It starts when the user taps the button and ends with the session. No other service type describes these controls. *If deferred*, the user is already in the other app and has nothing to capture with. *If interrupted*, the session goes on with no visible way to stop it.
 
 ## Publicar una versión
 

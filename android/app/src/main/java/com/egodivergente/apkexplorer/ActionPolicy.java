@@ -231,6 +231,17 @@ public final class ActionPolicy {
         return null;
     }
 
+    /** A floating window of this app (the capture button, its menu or its message) is on screen: it must be gone before looking. */
+    public static boolean ownOverlay(List<Win> windows, String self) {
+        for (Win w : windows) if (w.type != Win.APPLICATION && self.equals(w.pkg)) return true;
+        return false;
+    }
+    /** A floating window without content, as one that is being removed looks for a moment. Some of the system stay like that. */
+    public static boolean vanishing(List<Win> windows) {
+        for (Win w : windows) if (w.type == Win.SYSTEM && w.pkg.isEmpty() && w.area() > 0) return true;
+        return false;
+    }
+
     /** Foreign windows above the audited app (status bar, keyboard, heads-up notifications): blacked out in the capture. */
     public static List<int[]> foreignOverlays(List<Win> windows, String pkg) {
         int lowest = Integer.MAX_VALUE;

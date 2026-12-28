@@ -27,7 +27,7 @@ final class ExplorerUi {
     interface Events {
         void navigate(String page); void choose(String pkg); void limit(int count); void connect();
         void start(boolean manual); void repeat(); void stop(); void gallery(); void retrieve();
-        void export(boolean before); void save(); void resume(); void history(); void compare(); void wipe();
+        void export(boolean before); void save(); void resume(); void history(); void compare(); void wipe(); void floating();
         SessionStore.Session session(File file);
     }
 
@@ -35,7 +35,8 @@ final class ExplorerUi {
     static final class State {
         String page="explore", pkg="", resumeInfo="", mode="", message="";
         int limit=12, scroll;
-        boolean active;
+        /** Whether Android lets the capture button float, and whether the person chose to go without it. */
+        boolean active, floating, declined;
         Link link=Link.OPEN;
         File archive, reference;
     }
@@ -117,10 +118,10 @@ final class ExplorerUi {
         gap(root,18);text(root,str(R.string.capture_limit),15,Color.WHITE);
         limits(root);
         gap(root,8);
-        if(s.active){text(root,"observe".equals(s.mode)?str(R.string.active_observe,name(s.pkg)):str(R.string.active_auto),16,MUTED);return;}
+        if(s.active){text(root,"observe".equals(s.mode)?str(s.floating?R.string.active_observe:R.string.active_observe_notification,name(s.pkg)):str(R.string.active_auto),16,MUTED);return;}
         if(s.link!=Link.READY){connection(root);return;}
         button(root,str(R.string.observe_only),true,()->{if(s.pkg.isEmpty())chooseApp();else events.start(true);});
-        text(root,str(R.string.observe_hint),14,MUTED);
+        text(root,str(s.declined?R.string.observe_hint_notification:R.string.observe_hint),14,MUTED);
         button(root,str(R.string.auto_run),false,()->{if(s.pkg.isEmpty())chooseApp();else events.start(false);});
         if(s.resumeInfo.contains("|"))button(root,str(R.string.resume_run,name(s.resumeInfo.split("\\|",2)[0])),false,events::resume);
     }
@@ -267,6 +268,7 @@ final class ExplorerUi {
     private void menu(View anchor){
         PopupMenu popup=new PopupMenu(a,anchor);Menu m=popup.getMenu();
         if(s.link==Link.READY&&!s.active)m.add(R.string.retrieve_last).setOnMenuItemClickListener(i->{events.retrieve();return true;});
+        if(!s.active&&!s.floating)m.add(R.string.enable_floating).setOnMenuItemClickListener(i->{events.floating();return true;});
         if(!s.active)m.add(R.string.delete_all).setOnMenuItemClickListener(i->{
             new AlertDialog.Builder(a).setTitle(R.string.delete_all_title).setMessage(R.string.delete_all_body).setPositiveButton(R.string.delete_all_action,(d,w)->events.wipe()).setNegativeButton(R.string.cancel,null).show();return true;});
         m.add(R.string.privacy).setOnMenuItemClickListener(i->{browse(R.string.privacy_url);return true;});

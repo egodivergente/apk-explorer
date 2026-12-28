@@ -6,7 +6,7 @@ It needs Shizuku
 Android does not let one app look at another. Shizuku is a free, open source app that gives that access without root. APK Explorer guides you through installing and starting it. Without Shizuku, APK Explorer cannot capture. Requires Android 14 or later.
 
 Two ways to capture
-• While you browse: use the app as usual and tap Capture in the notification when a screen matters. APK Explorer taps nothing.
+• While you browse: use the app as usual and tap the floating button, or Capture in the notification, when a screen matters. APK Explorer taps nothing.
 • Automatic run: it opens the app on a virtual screen and taps menus, tabs and details on its own. You can keep using your phone. It avoids buying, sending, deleting and changing settings.
 
 What you do with the captures

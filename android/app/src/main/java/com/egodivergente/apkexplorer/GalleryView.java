@@ -1,6 +1,7 @@
 package com.egodivergente.apkexplorer;
 
 import android.app.*;
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
@@ -291,15 +292,15 @@ public final class GalleryView {
     }
 
     // ---------- shared look, matching ExplorerUi ----------
-    static int dp(Activity a,int n){return Math.round(a.getResources().getDisplayMetrics().density*n);}
-    static GradientDrawable shape(Activity a,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(a,radius));return d;}
-    static Drawable touchable(Activity a,int color,int radius){return new RippleDrawable(ColorStateList.valueOf(0x33d9b98a),shape(a,color,radius),shape(a,Color.WHITE,radius));}
+    static int dp(Context a,int n){return Math.round(a.getResources().getDisplayMetrics().density*n);}
+    static GradientDrawable shape(Context a,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(a,radius));return d;}
+    static Drawable touchable(Context a,int color,int radius){return new RippleDrawable(ColorStateList.valueOf(0x33d9b98a),shape(a,color,radius),shape(a,Color.WHITE,radius));}
     static Typeface medium(){return Typeface.create("sans-serif-medium",Typeface.NORMAL);}
     static void tick(View v){v.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK);}
     static void press(View v){v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);}
     static String appName(Activity a,String pkg){try{return a.getPackageManager().getApplicationLabel(a.getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception e){return pkg;}}
-    static TextView label(Activity a,String value,int size,int color){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(0,1.12f);t.setPadding(0,dp(a,6),0,dp(a,6));return t;}
-    static Button button(Activity a,String text){
+    static TextView label(Context a,String value,int size,int color){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(0,1.12f);t.setPadding(0,dp(a,6),0,dp(a,6));return t;}
+    static Button button(Context a,String text){
         Button b=new Button(a);b.setText(text);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(medium());b.setStateListAnimator(null);b.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{}},new int[]{0xff6b717c,Color.WHITE}));b.setBackground(touchable(a,SURFACE,18));b.setMinimumHeight(dp(a,48));return b;
     }
     static Button closeButton(Activity a,Dialog dialog){

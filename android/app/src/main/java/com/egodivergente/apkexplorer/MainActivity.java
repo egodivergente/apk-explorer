@@ -18,7 +18,7 @@ import rikka.shizuku.Shizuku;
 /** Owns the state and every privileged or storage operation; ExplorerUi only draws it. */
 public final class MainActivity extends Activity {
     private static final String SHIZUKU="moe.shizuku.privileged.api";
-    private static final int ASK_SHIZUKU=1, PICK_DESTINATION=20, ASK_NOTIFICATIONS=42;
+    private static final int ASK_SHIZUKU=1, PICK_DESTINATION=20, ASK_OVERLAY=21, ASK_NOTIFICATIONS=42;
 
     private final ExplorerUi.State s=new ExplorerUi.State();
     private volatile IExplorer service;
@@ -111,7 +111,7 @@ public final class MainActivity extends Activity {
     // ---------- drawing ----------
     private void home(){
         if(destroyed)return;
-        refreshLink();
+        refreshLink();s.floating=canFloat();s.declined=!s.floating&&getPreferences(0).getBoolean("notification_only",false);
         s.scroll=screen!=null&&s.page.equals(drawnPage)?screen.scrollY():0;drawnPage=s.page;
         screen=new ExplorerUi(this,s,events);screen.render();
         boolean away=!s.page.equals("explore");
@@ -134,7 +134,12 @@ public final class MainActivity extends Activity {
         public void connect(){MainActivity.this.connect();}
         public void start(boolean manual){begin(manual?"observe":"explore");}
         public void repeat(){begin("replay");}
-        public void stop(){s.message=getString(R.string.stopping);screen.setStatus(s.message);IExplorer e=service;new Thread(()->{try{if(e!=null)e.stop();}catch(Exception ex){showMessage(ex.getMessage());}},"stop-inspection").start();}
+        public void stop(){s.message=getString(R.string.stopping);screen.setStatus(s.message);
+            // Through the service whenever it is there, so its button and its notification go at once.
+            if(CaptureControlsService.alive)try{startService(new Intent(MainActivity.this,CaptureControlsService.class).setAction(CaptureControlsService.STOP));return;}catch(IllegalStateException ignored){}
+            stopEngine(service);
+        }
+        public void floating(){pendingMode="";askOverlay();}
         public void gallery(){if(s.archive!=null)GalleryView.show(MainActivity.this,s.archive);}
         public void retrieve(){retrieveLatest();}
         public void export(boolean before){reviewExport(before?s.reference:s.archive);}
@@ -153,22 +158,42 @@ public final class MainActivity extends Activity {
         if(connecting||collecting||CaptureControlsService.saving||(CaptureControlsService.alive&&!CaptureControlsService.savedSession.equals(currentSession))){showMessage(getString(R.string.wait_saving));return;}
         if(!mode.equals("replay")&&s.pkg.isEmpty())return;
         if(!mode.equals("observe")){confirmAutomatic(mode);return;}
+        if(canFloat()){if(canNotify())startMode(mode);else askNotifications(mode);return;}
+        if(!s.declined){
+            new AlertDialog.Builder(this).setTitle(R.string.overlay_title).setMessage(R.string.overlay_body)
+                .setPositiveButton(R.string.allow,(d,w)->{pendingMode=mode;askOverlay();}).setNegativeButton(R.string.use_notification,(d,w)->{declineOverlay();begin(mode);}).show();
+            return;
+        }
         if(canNotify()){startMode(mode);return;}
         new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_body)
             .setPositiveButton(R.string.allow,(d,w)->askNotifications(mode)).setNegativeButton(R.string.cancel,null).show();
+    }
+    private boolean canFloat(){return Settings.canDrawOverlays(this);}
+    /** Asked once: from then on it captures from the notification, and the menu offers the button again. */
+    private void declineOverlay(){getPreferences(0).edit().putBoolean("notification_only",true).apply();s.declined=true;}
+    private void askOverlay(){
+        try{startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),ASK_OVERLAY);}
+        catch(ActivityNotFoundException e){overlayAnswered();}
+    }
+    /** Back from Android's settings: the session that was about to start goes on, with the button or without it. */
+    private void overlayAnswered(){
+        String mode=pendingMode;pendingMode="";
+        if(!canFloat())declineOverlay();
+        home();
+        if(!mode.isEmpty())begin(mode);
     }
     private void confirmAutomatic(String mode){new AlertDialog.Builder(this).setTitle(R.string.auto_title).setMessage(R.string.auto_body)
         .setPositiveButton(R.string.auto_start,(d,w)->{if(canNotify())startConfirmed(mode);else askNotifications(mode);}).setNegativeButton(R.string.cancel,null).show();}
     private void startConfirmed(String mode){if(mode.equals("resume"))startResume();else startMode(mode);}
     private boolean canNotify(){return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;}
-    /** The notification says what is going on and carries the button to stop it. Only capturing by hand depends on it. */
+    /** The notification says what is going on and carries the button to stop it. Capturing by hand depends on it when there is no floating button. */
     private void askNotifications(String mode){pendingMode=mode;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},ASK_NOTIFICATIONS);}
     @Override public void onRequestPermissionsResult(int request,String[] names,int[] grants){
         super.onRequestPermissionsResult(request,names,grants);
         if(request!=ASK_NOTIFICATIONS)return;
         String mode=pendingMode;pendingMode="";
         if(mode.isEmpty()||grants.length==0)return;
-        if(grants[0]==PackageManager.PERMISSION_GRANTED||!mode.equals("observe")){if(!s.active)startConfirmed(mode);return;}
+        if(grants[0]==PackageManager.PERMISSION_GRANTED||!mode.equals("observe")||canFloat()){if(!s.active)startConfirmed(mode);return;}
         // Android stops asking after two refusals: from then on the only way is the app's settings.
         if(shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){showMessage(getString(R.string.notification_needed));return;}
         new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_needed)
@@ -197,11 +222,14 @@ public final class MainActivity extends Activity {
             JSONObject data=new JSONObject(engine.statusData());
             if(!data.optBoolean("running"))throw new IOException(result);
             handler.post(()->{
-                if(destroyed)return;
+                if(destroyed){stopEngine(engine);return;}
                 CaptureControlsService.engine=engine;CaptureControlsService.lastError="";
-                startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",mode));
+                // Android refuses it when the person has already left the app: without its controls there is no session.
+                try{startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",mode));}
+                catch(IllegalStateException e){stopEngine(engine);s.active=false;home();showMessage(getString(R.string.start_interrupted));return;}
                 updateStatus(data);
-                if(mode.equals("observe"))ready=new AlertDialog.Builder(this).setTitle(R.string.observe_ready_title).setMessage(getString(R.string.observe_ready_body,appName(s.pkg)))
+                if(mode.equals("observe")&&canFloat())openTarget();
+                else if(mode.equals("observe"))ready=new AlertDialog.Builder(this).setTitle(R.string.observe_ready_title).setMessage(getString(R.string.observe_ready_body,appName(s.pkg)))
                     .setPositiveButton(getString(R.string.open_app,appName(s.pkg)),(d,w)->openTarget()).setNegativeButton(R.string.close,null).show();
             });
         }catch(Exception e){
@@ -209,6 +237,7 @@ public final class MainActivity extends Activity {
             handler.post(()->{s.active=false;home();showMessage(e.getMessage());});
         }});
     }
+    private void stopEngine(IExplorer e){if(e!=null)new Thread(()->{try{e.stop();}catch(Exception ex){showMessage(ex.getMessage());}},"stop-inspection").start();}
     private void openTarget(){Intent open=getPackageManager().getLaunchIntentForPackage(s.pkg);if(open!=null)startActivity(open);}
     private String readReplayRoute(File ref)throws Exception {
         JSONObject check=ArchiveValidator.validate(ref);if(!check.optBoolean("ok"))throw new IOException(getString(R.string.reference_invalid));
@@ -335,6 +364,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==ASK_OVERLAY){overlayAnswered();return;}
         if(request!=PICK_DESTINATION)return;
         final File source=exportFile;exportFile=null;if(source==null)return;
         if(result!=RESULT_OK||data==null||data.getData()==null){source.delete();return;}

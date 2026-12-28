@@ -22,6 +22,21 @@ public class ObserveContractTest {
         assertEquals("la app objetivo no está activa", ActionPolicy.observeBlock(Collections.singletonList(app(PKG, 2, false)), PKG));
     }
 
+    @Test public void theCaptureButtonMustBeGoneBeforeLooking() {
+        String self = "com.egodivergente.apkexplorer";
+        List<ActionPolicy.Win> clear = Arrays.asList(app(PKG, 2, true), system("com.android.systemui", 9, 0, 120));
+        assertFalse(ActionPolicy.ownOverlay(clear, self)); assertFalse(ActionPolicy.vanishing(clear));
+        assertTrue(ActionPolicy.ownOverlay(Arrays.asList(app(PKG, 2, true), system(self, 9, 900, 1060)), self));
+        assertFalse("the app's own screen is not the button", ActionPolicy.ownOverlay(Arrays.asList(app(self, 3, true), app(PKG, 2, false)), self));
+        assertTrue(ActionPolicy.vanishing(Arrays.asList(app(PKG, 2, true), system("", 9, 900, 1060))));
+    }
+
+    @Test public void onlyANewScreenCountsAsCaptured() {
+        assertTrue(Engine.isCaptured("Capturada 1/12 · Inicio")); assertTrue(Engine.isCaptured("Captured 1/12 · Home"));
+        for (String no : new String[]{null, "", "Ya estaba capturada · Inicio", "Already captured · Home", Engine.refused("x"), "No capturada: x", "Not captured: x"})
+            assertFalse(String.valueOf(no), Engine.isCaptured(no));
+    }
+
     @Test public void aDarkMainScreenIsNotInUse() {
         // With the phone screen off Android lists no windows there; exploring the virtual display must go on.
         assertTrue(Engine.mainScreenDark(android.view.Display.STATE_OFF));

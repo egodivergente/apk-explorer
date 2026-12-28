@@ -6,7 +6,7 @@ Necesita Shizuku
 Android no deja que una app mire a otra. Shizuku es una app gratuita y de código abierto que da ese acceso sin root. APK Explorer te guía para instalarla y ponerla en marcha. Sin Shizuku, APK Explorer no puede capturar. Requiere Android 14 o superior.
 
 Dos formas de capturar
-• Mientras navegas: úsala como siempre y pulsa Capturar en la notificación cuando una pantalla te interese. APK Explorer no pulsa nada.
+• Mientras navegas: úsala como siempre y toca el botón flotante, o Capturar en la notificación, cuando una pantalla te interese. APK Explorer no pulsa nada.
 • Recorrido automático: abre la app en una pantalla virtual y pulsa menús, pestañas y detalles por su cuenta. Tú puedes seguir usando el móvil. Evita comprar, enviar, borrar y cambiar ajustes.
 
 Qué haces con las capturas

@@ -44,7 +44,7 @@ public final class Engine implements Runnable {
     public volatile String status=Txt.t("Preparando pantalla virtual…","Preparing the virtual display…");
     /** Frame of every capture, hierarchy and threshold; the virtual display is drawn at the density of the main one. */
     static final int W=720, H=1600, DPI=320;
-    static final long CAPTURE_WAIT_MS=6000, CAPTURE_ANSWER_MS=20000;
+    static final long CAPTURE_WAIT_MS=6000, CAPTURE_ANSWER_MS=20000, VANISH_MS=700;
     static final long SESSION_MS=8*60*1000L, SETTLE_MAX_MS=7000, SETTLE_LOADING_MS=6500;
     static final int MAX_ACTIONS=ActionPolicy.MAX_ROUTE_STEPS, MAX_EXITS=5;
     static final long DISK_LIMIT=60L*1024*1024;
@@ -54,6 +54,7 @@ public final class Engine implements Runnable {
     /** Internal markers, never shown as they are. */
     private static final String NO_WINDOWS="\u0000no-windows", ON_TOP="\u0000on-top:";
     private static final String REFUSED_ES="No capturada: ", REFUSED_EN="Not captured: ";
+    private static final String CAPTURED_ES="Capturada ", CAPTURED_EN="Captured ";
 
     private final Context context;
     private final String pkg;
@@ -167,6 +168,8 @@ public final class Engine implements Runnable {
 
     static String refused(String why){return Txt.t(REFUSED_ES,REFUSED_EN)+why;}
     static boolean isRefusal(String answer){return answer!=null&&(answer.startsWith(REFUSED_ES)||answer.startsWith(REFUSED_EN));}
+    /** A new screen was stored. Neither a refusal nor "already captured" counts. */
+    static boolean isCaptured(String answer){return answer!=null&&(answer.startsWith(CAPTURED_ES)||answer.startsWith(CAPTURED_EN));}
 
     /** Removes every working copy the engine keeps in Shizuku's folder. True when nothing is left. */
     static boolean clearAll(){File root=new File(ROOT);deleteTree(root);return !root.exists();}
@@ -471,7 +474,8 @@ public final class Engine implements Runnable {
         xml.endTag("","hierarchy");xml.flush();
         o.xml=out.toString();
         if(observe){
-            String why=ActionPolicy.observeBlock(o.wins,pkg);
+            // The capture button is taken away before asking for a capture; as long as Android still lists it, this frame is no good.
+            String why=ActionPolicy.ownOverlay(o.wins,BuildConfig.APPLICATION_ID)?Txt.t("el botón de captura sigue en pantalla","the capture button is still on screen"):ActionPolicy.observeBlock(o.wins,pkg);
             o.block=why==null?"":named(why,o.wins);
             o.owned=why==null;
             // Nothing of another app is ever photographed: no screenshot unless the audited app is the active top app.
@@ -940,7 +944,7 @@ public final class Engine implements Runnable {
     }
     private void waitingStatus(){
         state="waiting";shownCaptures=model.capturedCount();
-        status=Txt.t("Observando","Observing")+" · "+model.capturedCount()+"/"+limit+" · "+Txt.t("abre ","open ")+appName(pkg)+Txt.t(" y pulsa Capturar"," and tap Capture");
+        status=Txt.t("Observando","Observing")+" · "+model.capturedCount()+"/"+limit+" · "+Txt.t("abre ","open ")+appName(pkg)+Txt.t(" y captura cuando quieras"," and capture when you like");
     }
     private String runObserve()throws Exception{
         waitingStatus();
@@ -956,7 +960,7 @@ public final class Engine implements Runnable {
             try{answer=captureOnRequest(r);}
             catch(IOException e){answer=refused(human(e));model.error(answer,model.current);fatal=e instanceof DiskFull;if(fatal)resultReason=human(e);}
             if(isRefusal(answer))captureRejected++;
-            lastCapture=answer;
+            lastCapture=answer;shownCaptures=model.capturedCount();
             synchronized(captureLock){if(pendingCapture==r)pendingCapture=null;}
             r.result=answer;r.done.countDown();
             if(fatal)break;
@@ -974,8 +978,9 @@ public final class Engine implements Runnable {
         Obs o;
         do{
             o=snapshot();
-            if(o.owned||stop||r.abandoned)break;
-            Thread.sleep(250);
+            if(stop||r.abandoned||o.owned&&(System.currentTimeMillis()-r.at>=VANISH_MS||!ActionPolicy.vanishing(o.wins)))break;
+            recycle(o);
+            Thread.sleep(o.owned?80:250);
         }while(System.currentTimeMillis()<until);
         if(stop||r.abandoned){recycle(o);return refused(Txt.t("petición cancelada","request cancelled"));}
         if(!o.owned)return refused(o.block);
@@ -999,7 +1004,7 @@ public final class Engine implements Runnable {
             capture(o,seen.screen);
             captureMeta.put(seen.screen.id,new JSONObject().put("capture_index",model.capturedCount()).put("capture_mode","manual")
                 .put("requested_at_ms",r.at-startedAt).put("captured_at_ms",System.currentTimeMillis()-startedAt).put("settle_verdict",String.valueOf(o.verdict)));
-            return Txt.t("Capturada ","Captured ")+model.capturedCount()+"/"+limit+" · "+seen.screen.title;
+            return Txt.t(CAPTURED_ES,CAPTURED_EN)+model.capturedCount()+"/"+limit+" · "+seen.screen.title;
         }finally{recycle(o);}
     }
     private static void recycle(Obs o){if(o!=null&&o.bitmap!=null&&!o.bitmap.isRecycled())o.bitmap.recycle();}
