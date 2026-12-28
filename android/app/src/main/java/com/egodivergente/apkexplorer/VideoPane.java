@@ -20,7 +20,10 @@ final class VideoPane {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final Runnable follow=this::follow;
     private ZipFile zip; private String name=""; private Executor io; private File clip;
-    private int turn; private boolean opening,ready,dragging;
+    private int turn; private long from; private boolean opening,ready,dragging;
+    /** Slow motion only changes how it is played. */
+    private static final float[] SPEEDS={1f,.5f,.25f,.1f};
+    private final Button pace; private int speed; private android.media.MediaPlayer media;
 
     VideoPane(Activity a,View poster,Runnable failed){
         this.a=a;this.poster=poster;this.failed=failed;
@@ -32,6 +35,8 @@ final class VideoPane {
         position=new SeekBar(a);position.setEnabled(false);position.setMinimumHeight(GalleryView.dp(a,48));position.setContentDescription(a.getString(R.string.video_position));
         position.setProgressTintList(ColorStateList.valueOf(GalleryView.ACCENT));position.setThumbTintList(ColorStateList.valueOf(GalleryView.ACCENT));
         bar.addView(position,new LinearLayout.LayoutParams(0,-2,1));
+        pace=GalleryView.button(a,"");pace.setMinWidth(GalleryView.dp(a,72));bar.addView(pace,new LinearLayout.LayoutParams(-2,-2));
+        pace.setOnClickListener(v->{GalleryView.tick(v);speed=(speed+1)%SPEEDS.length;slow();});slow();
         toggle.setOnClickListener(v->{GalleryView.press(v);toggle();});
         player.setOnClickListener(v->toggle());
         position.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -40,16 +45,19 @@ final class VideoPane {
             public void onStopTrackingTouch(SeekBar b){dragging=false;}
         });
         player.setOnPreparedListener(m->{
-            ready=true;position.setMax(Math.max(1,player.getDuration()));position.setEnabled(true);player.start();label();follow();
+            media=m;ready=true;position.setMax(Math.max(1,player.getDuration()));position.setEnabled(true);
+            if(from>0){player.seekTo((int)Math.min(from,Math.max(0,player.getDuration()-1)));from=0;}
+            player.start();slow();label();follow();
         });
         player.setOnCompletionListener(m->{position.setProgress(position.getMax());label();});
         player.setOnErrorListener((m,what,extra)->{stop();failed.run();return true;});
     }
 
-    /** Gets ready for a capture; without a video the controls stay hidden. Copying runs on {@code io}. */
-    void load(ZipFile zip,String name,Executor io){
+    void load(ZipFile zip,String name,Executor io){load(zip,name,io,0);}
+    /** Gets ready for a capture; without a video the controls stay hidden. Copying runs on {@code io}. @param from moment it starts at, in ms */
+    void load(ZipFile zip,String name,Executor io,long from){
         stop();
-        this.zip=zip;this.name=name;this.io=io;
+        this.from=Math.max(0,from);this.zip=zip;this.name=name;this.io=io;
         bar.setVisibility(name.isEmpty()?View.GONE:View.VISIBLE);
     }
 
@@ -57,7 +65,7 @@ final class VideoPane {
         if(opening||name.isEmpty())return;
         if(clip!=null){
             if(!ready)return;
-            if(player.isPlaying())player.pause();else player.start();
+            if(player.isPlaying())player.pause();else{player.start();slow();}
             label();follow();return;
         }
         opening=true;toggle.setEnabled(false);
@@ -77,12 +85,19 @@ final class VideoPane {
 
     /** Back to the still image; the copy goes away. */
     void stop(){
-        turn++;ui.removeCallbacks(follow);opening=ready=dragging=false;
+        turn++;ui.removeCallbacks(follow);opening=ready=dragging=false;media=null;
         if(clip!=null){player.stopPlayback();clip.delete();clip=null;}
         player.setVisibility(View.GONE);poster.setVisibility(View.VISIBLE);
         toggle.setEnabled(true);position.setEnabled(false);position.setProgress(0);label();
     }
 
+    /** Applied only while it plays: setting a speed on a paused video starts it. */
+    private void slow(){
+        String shown=speed==0?"1×":speed==1?"0,5×":speed==2?"0,25×":"0,1×";
+        if(!a.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("es"))shown=shown.replace(',','.');
+        pace.setText(shown);pace.setContentDescription(a.getString(R.string.video_speed,shown));
+        if(media!=null&&ready&&player.isPlaying())try{media.setPlaybackParams(new android.media.PlaybackParams().setSpeed(SPEEDS[speed]));}catch(IllegalArgumentException|IllegalStateException e){android.util.Log.w("APKExplorer","speed: "+e);}
+    }
     private void label(){toggle.setText(ready&&player.isPlaying()?R.string.pause:R.string.play);}
     private void follow(){
         ui.removeCallbacks(follow);

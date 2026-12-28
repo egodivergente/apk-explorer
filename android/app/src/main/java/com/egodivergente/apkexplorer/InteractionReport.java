@@ -324,7 +324,7 @@ final class InteractionReport {
             default: return Txt.t("indeterminado: ", "undetermined: ") + reason(x.optString("reason"));
         }
     }
-    private static String reason(String code) {
+    static String reason(String code) {
         switch (code) {
             case "otra_accion": return Txt.t("llegó otra acción antes de poder verlo", "another action came before it could be seen");
             case "sin_estado_previo": return Txt.t("no se conoce la pantalla de antes", "the screen before it is not known");

@@ -304,6 +304,14 @@ final class VisualAudit {
     }
 
     // ---------- viewing ----------
+    /** Bounds of every node for the viewer, outer ones first, with 1 when it is pressed, 2 when it has text and 4 when it scrolls. */
+    static List<int[]> boxes(String xml) throws Exception {
+        VisualAudit a = new VisualAudit(null, 0, 0, 0);
+        a.read(xml);
+        List<int[]> l = new ArrayList<>();
+        for (Node n : a.all) l.add(new int[]{n.r[0], n.r[1], n.r[2], n.r[3], (n.clickable ? 1 : 0) | (n.text.trim().isEmpty() ? 0 : 2) | (n.scrollable ? 4 : 0)});
+        return l;
+    }
     static final double[][] PROTAN = {{.152286, 1.052583, -.204868}, {.114503, .786281, .099216}, {-.003882, -.048116, 1.051998}},
             DEUTAN = {{.367322, .860646, -.227968}, {.280085, .672501, .047413}, {-.01182, .04294, .968881}},
             TRITAN = {{1.255528, -.076749, -.178779}, {-.078411, .930809, .147602}, {.004733, .691367, .3039}};

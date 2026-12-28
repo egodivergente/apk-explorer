@@ -26,6 +26,8 @@ public final class GalleryView {
         ZipFile from;
         /** "shot", "long" or "video", as the engine wrote it; empty in older sessions. */
         String kind="",video=""; long ms;
+        /** Moment of its video to open at. */
+        long at;
         Shot(int index,String image,String title,String section){this.index=index;this.image=image;this.title=title;this.section=section;}
         Shot(ZipFile from,String image,String title){this(0,image,title,"");this.from=from;}
         Shot of(JSONObject state){kind=state.optString("kind");video=state.optString("video");ms=state.optLong("duration_ms");return this;}
@@ -206,7 +208,7 @@ public final class GalleryView {
             Shot s=shots.get(at[0]);
             title.setText(shots.size()<2?named(a,s):(at[0]+1)+"/"+shots.size()+" · "+named(a,s));
             prev.setEnabled(at[0]>0);next.setEnabled(at[0]<shots.size()-1);
-            image.setImageDrawable(null);image.setContentDescription(named(a,s));video.load(s.from==null?zip:s.from,s.video,io);
+            image.setImageDrawable(null);image.setContentDescription(named(a,s));video.load(s.from==null?zip:s.from,s.video,io,s.at);
             int wanted=at[0];
             try{io.execute(()->{Drawable b=full(a,s.from==null?zip:s.from,s.image);a.runOnUiThread(()->{if(at[0]!=wanted||!dialog.isShowing())return;if(b==null)title.setText(R.string.image_failed);else image.setImageDrawable(b);});});}catch(RejectedExecutionException ignored){}
         };
@@ -239,6 +241,9 @@ public final class GalleryView {
         try(InputStream in=zip.getInputStream(e)){BitmapFactory.decodeStream(in,null,o);}
         return o.outWidth<=0||o.outHeight<=0||o.outWidth>MAX_SIDE||o.outHeight>MAX_SIDE||(long)o.outWidth*o.outHeight>MAX_PIXELS?null:o;
     }
+
+    /** Width and height of the stored image, or null. */
+    static int[] size(ZipFile zip,String name){try{BitmapFactory.Options o=bounds(zip,name);return o==null?null:new int[]{o.outWidth,o.outHeight};}catch(IOException e){return null;}}
 
     /** A thumbnail. Of a long capture only the top is shown: whole it would be a line. */
     static Bitmap thumb(ZipFile zip,String name,int side){
@@ -310,6 +315,14 @@ public final class GalleryView {
         private final GestureDetector gestures;
         /** Asks for the previous (-1) or next (1) image after a sideways swipe on an image that is not zoomed. */
         java.util.function.IntConsumer turn=step->{};
+        /** Drawn above the picture, in its own coordinates; the picture itself is never touched. */
+        interface Above { void draw(Canvas c,RectF picture); }
+        Above above;
+        protected void onDraw(Canvas c){
+            super.onDraw(c);
+            if(above==null||getDrawable()==null)return;
+            RectF r=new RectF(0,0,getDrawable().getIntrinsicWidth(),getDrawable().getIntrinsicHeight());getImageMatrix().mapRect(r);above.draw(c,r);
+        }
         ZoomImageView(Activity a){
             super(a);setScaleType(ScaleType.MATRIX);glide=new OverScroller(a);
             pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){

@@ -35,6 +35,8 @@ public final class CaptureControlsService extends Service {
     /** Time for the removed windows to leave the screen; the engine checks it again before looking. */
     private static final long GONE_MS=120;
     private static final long GIVE_UP_MS=30000;
+    /** An audit goes on after the captures end: it studies them before it can be saved. */
+    private volatile boolean analyzing;
     /** Time for a video to be closed and handed over before the session ends without it. */
     private static final long VIDEO_WAIT_MS=25000;
     private static final long WATCH_LONG_MS=180;
@@ -62,7 +64,9 @@ public final class CaptureControlsService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int id){
         activeStartId=id;
         String action=intent==null?null:intent.getAction(),mode=intent==null?null:intent.getStringExtra("mode");
-        if(STOP.equals(action)&&foreground)finishSession();
+        // While an audit studies what it has, stopping again means not waiting for all of it.
+        if(STOP.equals(action)&&foreground&&closing&&analyzing)stopEngine();
+        else if(STOP.equals(action)&&foreground)finishSession();
         else if(CAPTURE.equals(action)&&foreground)capture(false,false);
         else if(SHOW.equals(action)&&foreground)showAgain();
         else if(STOP_VIDEO.equals(action)&&foreground)stopVideo();
@@ -78,7 +82,7 @@ public final class CaptureControlsService extends Service {
     // ---------- the session ----------
     private void begin(String mode){
         handler.removeCallbacksAndMessages(null);removeControls();dropVideo();
-        run++;asking=delivering=scrolling=awayAfter=false;gate=new TriggerGate();observe="observe".equals(mode);closing=busy=false;count=0;session="";
+        run++;asking=delivering=scrolling=awayAfter=analyzing=false;gate=new TriggerGate();observe="observe".equals(mode);closing=busy=false;count=0;session="";
         lastNotification=getString(R.string.preparing);foreground=true;
         try{startForeground(NOTIFICATION,notification(lastNotification,true),ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);}
         catch(RuntimeException e){lastError=getString(R.string.unknown_error);stopEngine();end();return;}
@@ -91,6 +95,7 @@ public final class CaptureControlsService extends Service {
             try{
                 if(e==null)throw new IOException(getString(R.string.link_lost));
                 JSONObject state=new JSONObject(e.statusData());session=state.optString("session_id");
+                analyzing=state.optBoolean("analyzing");
                 if(state.optBoolean("running")){onMain(mine,()->{busy=false;follow(state);});return;}
                 onMain(mine,()->{removeControls();dropVideo();});
                 saving=true;try{saveFinished(e,state);}finally{saving=false;}
@@ -105,7 +110,7 @@ public final class CaptureControlsService extends Service {
     /** Runs on the main thread only while that same session goes on. */
     private void onMain(int mine,Runnable what){handler.post(()->{if(!destroyed&&foreground&&mine==run)what.run();});}
     private void follow(JSONObject state){
-        if(closing)return;
+        if(closing){if(analyzing)notifyState(state.optString("message"));return;}
         if("stopping".equals(state.optString("state"))){finishSession();return;}
         count=Math.max(count,state.optInt("captures"));
         notifyState(state.optString("message"));
@@ -127,7 +132,7 @@ public final class CaptureControlsService extends Service {
         pollIn(100);
     }
     /** The engine never answered. What it stored stays in its folder and the app recovers it later. */
-    private void giveUp(){if(saving)handler.postDelayed(giveUp,GIVE_UP_MS);else end();}
+    private void giveUp(){if(saving||analyzing)handler.postDelayed(giveUp,GIVE_UP_MS);else end();}
     private void stopEngine(){final IExplorer e=engine;if(e!=null)new Thread(()->{try{e.stop();}catch(Exception ex){lastError=getString(R.string.link_lost);}},"inspection-stop").start();}
     private void end(){
         if(!foreground)return;
@@ -382,7 +387,7 @@ public final class CaptureControlsService extends Service {
         lastNotification=message;refreshNotification();
     }
     /** The same message with the actions that make sense now. */
-    private void refreshNotification(){if(foreground&&!closing)notifications().notify(NOTIFICATION,notification(lastNotification,true));}
+    private void refreshNotification(){if(foreground&&(!closing||analyzing))notifications().notify(NOTIFICATION,notification(lastNotification,!closing));}
     /** Colorized: Android keeps it first in the shade, so Capture is one swipe away however many notifications there are. */
     private Notification notification(String message,boolean actions){
         Intent open=new Intent(this,MainActivity.class);

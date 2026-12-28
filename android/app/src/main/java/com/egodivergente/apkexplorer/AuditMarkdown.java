@@ -34,7 +34,7 @@ final class AuditMarkdown {
         int more = Math.max(0, n - LISTED) + o.optInt("not_listed");
         if (more > 0) s.append(Txt.t("\n… y ", "\n… and ")).append(more).append(Txt.t(" más en issues.json\n", " more in issues.json\n"));
     }
-    private static void issue(StringBuilder s, JSONObject x) {
+    static void issue(StringBuilder s, JSONObject x) {
         s.append("\n### ").append(inline(x.optString("title"))).append(" · ").append(severity(x.optString("severity"))).append("\n\n");
         s.append("`").append(x.optString("id")).append("` · ").append(x.optString("status").equals("comprobado") ? Txt.t("comprobado", "proven") : Txt.t("candidato", "candidate")).append(Txt.t(" · confianza ", " · confidence ")).append(level(x.optString("confidence")));
         if (x.optInt("count") > 1) s.append(" · ×").append(x.optInt("count"));
