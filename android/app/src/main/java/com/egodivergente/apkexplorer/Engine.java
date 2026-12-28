@@ -1188,6 +1188,8 @@ public final class Engine implements Runnable {
             return rows[(y-f)*w+x];
         }
     }
+    // The network is asked as com.android.shell, which holds ACCESS_NETWORK_STATE; the app itself does not need it.
+    @android.annotation.SuppressLint("MissingPermission")
     private JSONObject environment()throws Exception{
         JSONObject e=report.getJSONObject("environment");
         android.content.pm.PackageInfo p=context.getPackageManager().getPackageInfo(pkg,0);android.content.pm.ApplicationInfo a=p.applicationInfo;
@@ -1196,7 +1198,7 @@ public final class Engine implements Runnable {
         android.app.ActivityManager.MemoryInfo m=new android.app.ActivityManager.MemoryInfo();
         try{context.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);}catch(RuntimeException ignored){}
         JSONObject app=AuditFiles.of("version",name(p.versionName),"version_code",p.getLongVersionCode(),"target_sdk",a.targetSdkVersion,"min_sdk",a.minSdkVersion,"debuggable",(a.flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0,
-            "profileable",android.os.Build.VERSION.SDK_INT>=29?(Object)a.isProfileableByShell():null);
+            "profileable",a.isProfileableByShell());
         JSONObject device=AuditFiles.of("model",name(android.os.Build.MODEL),"manufacturer",name(android.os.Build.MANUFACTURER),"sdk",android.os.Build.VERSION.SDK_INT,"release",name(android.os.Build.VERSION.RELEASE),
             "abi",android.os.Build.SUPPORTED_ABIS.length==0?null:name(android.os.Build.SUPPORTED_ABIS[0]),"cores",Runtime.getRuntime().availableProcessors(),"ram_mb",m.totalMem>0?(Object)(m.totalMem/1048576):null,
             "refresh_hz",main==null?null:(Object)(double)main.getRefreshRate(),"emulator",android.os.Build.HARDWARE.matches("ranchu|goldfish|cutf.*"));

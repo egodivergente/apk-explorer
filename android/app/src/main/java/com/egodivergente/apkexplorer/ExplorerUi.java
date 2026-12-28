@@ -161,7 +161,7 @@ final class ExplorerUi {
         int[] names={R.string.audit_scope_hand,R.string.audit_scope_auto,R.string.audit_scope_repeat},bodies={R.string.audit_scope_hand_body,R.string.audit_scope_auto_body,R.string.audit_scope_repeat_body};
         RadioGroup group=new RadioGroup(a);box.addView(group);
         for(int i=0;i<scopes.length;i++){
-            RadioButton b=new RadioButton(a);b.setId(i+1);b.setTextSize(16);b.setTextColor(Color.WHITE);b.setButtonTintList(ColorStateList.valueOf(ACCENT));b.setMinimumHeight(dp(56));b.setPadding(dp(8),dp(8),0,dp(8));
+            RadioButton b=new RadioButton(a);b.setId(View.generateViewId());b.setTextSize(16);b.setTextColor(Color.WHITE);b.setButtonTintList(ColorStateList.valueOf(ACCENT));b.setMinimumHeight(dp(56));b.setPadding(dp(8),dp(8),0,dp(8));
             android.text.SpannableString words=new android.text.SpannableString(str(names[i])+"\n"+str(bodies[i]));int from=str(names[i]).length();
             words.setSpan(new android.text.style.ForegroundColorSpan(MUTED),from,words.length(),0);words.setSpan(new android.text.style.RelativeSizeSpan(.82f),from,words.length(),0);b.setText(words);group.addView(b,new RadioGroup.LayoutParams(-1,-2));
         }
@@ -189,7 +189,7 @@ final class ExplorerUi {
         };
         field.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence c,int x,int y,int z){}public void onTextChanged(CharSequence c,int x,int y,int z){}public void afterTextChanged(android.text.Editable e){check.run();}});
         field.setOnEditorActionListener((v,id,e)->{accept.run();return true;});
-        group.check(1);group.setOnCheckedChangeListener((g,id)->{tick(g);pick.accept(id-1);});
+        group.check(group.getChildAt(0).getId());group.setOnCheckedChangeListener((g,id)->{tick(g);pick.accept(g.indexOfChild(g.findViewById(id)));});
         dialog.setOnShowListener(d->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->accept.run());pick.accept(0);});
         Window w=dialog.getWindow();if(w!=null)w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.show();
