@@ -32,10 +32,8 @@ def with_capture_steps(route, raw, report):
     return json.dumps({**route, "capture_steps": kept}, ensure_ascii=False).encode("utf-8")
 
 
-def replay(reference, output, apk, adb, serial):
-    """Replays the route of `reference` into the new ZIP `output`. `apk` None runs the engine of the installed app."""
-    if output.exists():
-        raise ValueError("Output already exists; choose a new ZIP")
+def load(reference):
+    """The route of an export, checked, as (route, bytes to push). A cut or inconsistent route is refused."""
     with zipfile.ZipFile(reference) as z:
         entry = z.getinfo("route.json")
         if entry.file_size > MAX_JSON_BYTES:
@@ -65,7 +63,15 @@ def replay(reference, output, apk, adb, serial):
                 or ("route_total_steps" in report and (type(report["route_total_steps"]) is not int or report["route_total_steps"] != len(route["steps"])))
                 or (reported_route is not None and reported_route != route)):
             raise ValueError("Evidence report indicates an incomplete or inconsistent route")
-    plan_bytes = with_capture_steps(route, raw, report)
+    return route, with_capture_steps(route, raw, report)
+
+
+def replay(reference, output, apk, adb, serial):
+    """Replays the route of `reference` into the new ZIP `output`. `apk` None runs the engine of the installed app."""
+    if output.exists():
+        raise ValueError("Output already exists; choose a new ZIP")
+    route, plan_bytes = load(reference)
+    package = route["package"]
     prefix = "/data/local/tmp/apk-explorer-" + uuid.uuid4().hex
 
     def run(*args, timeout=30, check=True):
