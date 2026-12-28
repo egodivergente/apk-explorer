@@ -121,7 +121,7 @@ final class NavigationReport {
         Collections.sort(times);
         JSONObject cover = log.optJSONObject("coverage"), moves = AuditFiles.of("measured", times.size(), "animated", animated, "unsettled", unsettled, "loading", loading);
         if (!times.isEmpty()) AuditFiles.put(moves, "median_ms", times.get(times.size() / 2), "p95_ms", times.get(Math.min(times.size() - 1, (int) Math.ceil(times.size() * .95) - 1)), "max_ms", times.get(times.size() - 1));
-        JSONObject about = AuditFiles.of("complete", false, "source", cover == null ? "acciones_del_motor" : cover.optString("source"), "pending_actions", pending);
+        JSONObject about = AuditFiles.of("complete", false, "source", cover == null ? "acciones_del_motor" : cover.optString("source"), "pending_actions", pending < 0 ? null : (Object) pending);
         if (cover != null && cover.has("taps_exposed")) about.put("taps_exposed", cover.optBoolean("taps_exposed"));
         return AuditFiles.start(pkg).put("coverage", about).put("screens", screens).put("edges", all).put("loops", loops(trail, imageOf)).put("redundant", extra).put("no_response", quiet).put("timeline", timeline).put("transitions", moves);
     }

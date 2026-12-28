@@ -111,6 +111,13 @@ public final class Engine implements Runnable {
     private final Map<String,byte[]> replayFiles=new LinkedHashMap<>();
     /** Held from the start of run() until just before running turns false, so a new session never sees a stale holder. */
     private EngineLock lock;
+    /** A full audit measures the app while it runs and studies what was captured once it has ended. */
+    private boolean audit;
+    private int rounds=1;
+    private String scenario="normal";
+    private AuditProbe probe;
+    private volatile boolean analyzing, hurry;
+    private final Map<String,JSONObject> auditFiles=new LinkedHashMap<>();
 
     private static final class Obs {
         List<UiNode> nodes=new ArrayList<>(), top=new ArrayList<>();
@@ -157,6 +164,16 @@ public final class Engine implements Runnable {
         try{replay=ActionPolicy.parsePlan(plan,pkg);}catch(IllegalArgumentException e){throw new IOException(e.getMessage());}
     }
 
+    /** A session of any kind that also measures and studies the app. */
+    static Engine audit(Context ctx,AuditRequest r)throws Exception{
+        Engine e=r.mode.equals("observe")?observe(ctx,r.pkg):r.mode.equals("replay")?new Engine(ctx,r.pkg,r.plan):new Engine(ctx,r.pkg,r.max);
+        e.audit=true;e.rounds=r.rounds;e.scenario=r.scenario;
+        return e;
+    }
+    boolean isAudit(){return audit;}
+    /** Ends the session and keeps what there is. Asking again while it is being studied leaves the rest of the captures unstudied. */
+    void halt(){if(analyzing)hurry=true;stop=true;}
+
     public String mode(){return observe?"observe":replay!=null?"replay":"explore";}
     String id(){return sessionId;}
     String packageName(){return pkg;}
@@ -170,7 +187,9 @@ public final class Engine implements Runnable {
         // Terminal only once running is false, so a terminal state always means exportZip() is available.
         String st=live?(stop?"stopping":state):("error".equals(report.optString("status"))?"error":"finished");
         String reason=live?"":AuditReport.terminalReason(report.optString("status"),resultReason);
-        return AuditReport.statusJson(sessionId,st,mode(),pkg,status,shownCaptures,shownActions,limit,reason,lastCapture);
+        JSONObject o=AuditReport.statusJson(sessionId,st,mode(),pkg,status,shownCaptures,shownActions,limit,reason,lastCapture);
+        try{if(audit)o.put("audit",true).put("analyzing",analyzing);}catch(JSONException e){throw new IllegalStateException(e);}
+        return o;
     }
 
     /** What an interrupted session has, for people, then how many captures it holds and the maximum it had, or "". */
@@ -250,6 +269,38 @@ public final class Engine implements Runnable {
     private static boolean sameKind(UiNode n,JSONObject s)throws Exception {
         return (n.resId==null?"":n.resId).equals(s.getString("resource_id")) && n.cls.equals(s.getString("class"));
     }
+    /** What a reading command prints, whatever it says; null when it fails or takes longer than that. */
+    private static String quiet(long wait,String... args){
+        Process p=null;
+        try{
+            p=new ProcessBuilder(args).redirectErrorStream(true).start();
+            Process run=p;ByteArrayOutputStream output=new ByteArrayOutputStream();
+            Thread reader=new Thread(()->{try{run.getInputStream().transferTo(output);}catch(IOException ignored){} });
+            reader.setDaemon(true);reader.start();
+            if(!p.waitFor(wait,TimeUnit.MILLISECONDS))return null;
+            reader.join(2000);
+            return p.exitValue()==0&&!reader.isAlive()?output.toString("UTF-8"):null;
+        }catch(IOException e){return null;}
+        catch(InterruptedException e){Thread.currentThread().interrupt();return null;}
+        finally{if(p!=null)p.destroyForcibly();}
+    }
+    /** Where the audit reads from: commands and /proc, and the web content of an app that lets it be inspected. */
+    static final AuditProbe.Source READER=new AuditProbe.Source(){
+        public String run(long wait,String... command){return quiet(wait,command);}
+        public String file(String path){
+            try(InputStream in=new FileInputStream(path)){return new String(in.readNBytes(1024*1024),StandardCharsets.UTF_8);}catch(IOException|SecurityException e){return null;}
+        }
+        public JSONArray web(int pid){
+            try{return WebProbe.pages(new WebProbe.Door(){
+                public Closeable open()throws IOException{
+                    android.net.LocalSocket s=new android.net.LocalSocket();
+                    try{s.connect(new android.net.LocalSocketAddress("webview_devtools_remote_"+pid));s.setSoTimeout(2500);return s;}catch(IOException e){s.close();throw e;}
+                }
+                public InputStream in(Closeable c)throws IOException{return((android.net.LocalSocket)c).getInputStream();}
+                public OutputStream out(Closeable c)throws IOException{return((android.net.LocalSocket)c).getOutputStream();}
+            });}catch(IOException|RuntimeException e){return null;}
+        }
+    };
     private static String shell(String... args) throws Exception {
         Process p=new ProcessBuilder(args).redirectErrorStream(true).start();
         ByteArrayOutputStream output=new ByteArrayOutputStream();
@@ -328,8 +379,19 @@ public final class Engine implements Runnable {
     /** Starts the launcher activity on the virtual display. Fresh = new task (no force stop, no data cleared). */
     private void launch(boolean fresh) throws Exception {
         guard();
+        if(probe!=null){launchTimed(fresh);return;}
         if(fresh)shell("am","start","--user","0","--display",String.valueOf(displayId),"--activity-clear-task","-n",component);
         else shell("am","start","--user","0","--display",String.valueOf(displayId),"-n",component);
+    }
+    /** The same, waiting for Android to say how long the first image took. It slows down nothing but the audit itself. */
+    private void launchTimed(boolean fresh)throws Exception{
+        List<String> c=new ArrayList<>(Arrays.asList("am","start","-W","--user","0","--display",String.valueOf(displayId)));
+        if(fresh)c.add("--activity-clear-task");
+        c.add("-n");c.add(component);
+        long at=clock();String out=quiet(12000,c.toArray(new String[0]));
+        // No answer in time means a slow start, not a failed one: whoever looks at the screen next finds out.
+        if(out!=null&&out.contains("Error:"))throw new IOException(Txt.t("Android rechazó una orden: ","Android refused a command: ")+firstLine(out));
+        if(out!=null)probe.launched(at,out);
     }
     /** Observe mode: connects to the physical display only. No display is created and the app is left as the person has it. */
     private void openObserve() throws Exception {
@@ -681,12 +743,15 @@ public final class Engine implements Runnable {
         model.markCaptured(s,stem+".png",stem+".xml");
         captureStep.put(s.id,route.length());
         log.captured(lookOf(o),stem+".png",stem+".xml");
+        webIn(o);
     }
+    private void webIn(Obs o){if(probe!=null&&o.xml.contains("WebView"))probe.webSeen();}
     private void save(boolean complete){
         try{
             JSONObject o=new JSONObject().put("package",pkg).put("model",model.toJson()).put("route",route).put("complete",complete).put("max",limit)
                 .put("elapsed_ms",elapsedBefore+System.currentTimeMillis()-startedAt).put("capture_step",new JSONObject(captureStep))
                 .put("component",component).put("interactions",log.saved(pkg));
+            if(audit)o.put("audit",true);
             File tmp=new File(dir,"session.tmp");
             try(FileOutputStream out=new FileOutputStream(tmp)){out.write(o.toString().getBytes(StandardCharsets.UTF_8));}
             if(!tmp.renameTo(new File(dir,"session.json")))throw new IOException(Txt.t("no se pudo sustituir el archivo","the file could not be replaced"));
@@ -716,6 +781,7 @@ public final class Engine implements Runnable {
         diskBytes=sizeOf(new File(dir,"screens"));
         log.restore(o.optJSONObject("interactions"));
         model.deepen(ExplorationModel.depthFor(limit));
+        audit|=o.optBoolean("audit");
         report.put("resumed",true);
     }
     private static long sizeOf(File f){
@@ -765,6 +831,7 @@ public final class Engine implements Runnable {
             try{packageInfo=context.getPackageManager().getPackageInfo(pkg,0);}catch(android.content.pm.PackageManager.NameNotFoundException e){throw new IOException(Txt.t("App no instalada: ","App not installed: ")+pkg);}
             report.put("app_version",packageInfo.versionName).put("app_version_code",packageInfo.getLongVersionCode());
             if(replay==null&&resume)loadSession();else prepareFresh();
+            if(audit)measure(packageInfo);
             if(observe)openObserve();else open();
             log.size(screenW,screenH);
             report.getJSONObject("environment").put("width",screenW).put("height",screenH);
@@ -789,6 +856,7 @@ public final class Engine implements Runnable {
             }catch(Exception ignored){}
             failPendingCapture(refused(Txt.t("la observación terminó","observing has ended")));
             shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?scrolls:replay!=null?route.length():model.actionsDone;
+            if(probe!=null)study(result);
             status=finalStatus(result);
           }finally{
             // Whatever failed above, the next session (in the app or an agent) must not find the engine taken.
@@ -827,6 +895,7 @@ public final class Engine implements Runnable {
     private void judge(Obs o){
         String trouble=stop&&!settled(o)?"fin_sesion":!o.owned||o.verdict==null?"":o.verdict==StabilityTracker.Verdict.TIMEOUT_LOADING?"carga":o.verdict==StabilityTracker.Verdict.TIMEOUT_UNSTABLE?"sin_estabilizar":"";
         log.result(lookOf(o),trouble);
+        if(probe!=null)probe.look();
     }
     private static JSONObject restartStep(){try{return new JSONObject().put("kind","restart");}catch(org.json.JSONException e){throw new IllegalStateException(e);}}
     private void stopAtForeign(String who){
@@ -936,6 +1005,25 @@ public final class Engine implements Runnable {
     // ---------- replay of a saved route (design comparison) ----------
     private static String brokenAt(int step){return Txt.t("El recorrido se detuvo en el paso ","The run stopped at step ")+(step+1)+": ";}
     private String runReplay()throws Exception{
+        String result=replayOnce(true);
+        // Back to the same place after each round, so what the app holds in memory can be compared.
+        for(int n=1;rounds>1&&n<=rounds&&!stop&&result.equals("replay_complete");n++){
+            if(n>1){
+                String again;
+                try{again=replayOnce(false);}catch(IOException e){again="";resultReason=human(e);}
+                if(stop)break;
+                if(!again.equals("replay_complete")){resultReason=Txt.t("la ronda ","round ")+n+Txt.t(" no se pudo repetir entera"," could not be repeated whole")+(resultReason.isEmpty()?"":": "+resultReason);break;}
+            }
+            long at=clock();
+            launch(true);log.act("reiniciar",null,InteractionLook.away(at,at,false),at);
+            Obs o=settleApp(1500);judge(o);recycle(o);
+            if(probe!=null)probe.round(n);
+            status=Txt.t("Repitiendo","Repeating")+" · "+Txt.t("ronda ","round ")+n+Txt.t(" de "," of ")+rounds;
+        }
+        return stop?"stopped":result;
+    }
+    /** @param first the round that keeps the captures and the route; the others only repeat it */
+    private String replayOnce(boolean first)throws Exception{
         String result="finished_partial";
         JSONArray steps=replay.getJSONArray("steps");
         TreeSet<Integer> keep=ActionPolicy.captureSteps(replay);
@@ -947,7 +1035,7 @@ public final class Engine implements Runnable {
         String opener="";
         while(!stop&&count<=ActionPolicy.MAX_ROUTE_STEPS&&System.currentTimeMillis()<deadline){
             if(!obs.owned){result="external_boundary";resultReason=obs.foreignPkg.isEmpty()||obs.foreignPkg.equals(NO_WINDOWS)?Txt.t("la app no está en pantalla","the app is not on screen"):inFront(obs.foreignPkg);break;}
-            if(keep.contains(count))keepReplayed(obs,opener,count);
+            if(first&&keep.contains(count))keepReplayed(obs,opener,count);
             shownActions=count;
             status=Txt.t("Repitiendo","Repeating")+" · "+Txt.captures(replayStates.size())+" · "+Txt.t("paso ","step ")+Math.min(count+1,last)+Txt.t(" de "," of ")+last;
             // Whatever the reference did after its last screen added nothing to compare.
@@ -977,7 +1065,7 @@ public final class Engine implements Runnable {
                 if(found==0&&!stable.isEmpty())for(int i=0;i<obs.top.size();i++)if(ActionPolicy.stable(obs.top.get(i).label).equals(stable)&&sameKind(obs.top.get(i),step)&&Candidate.allowedAt(obs.cands,i)!=null){found++;index=i;}
                 if(found!=1){
                     // The screen where the run no longer fits is the first thing one wants to see.
-                    if(!keep.contains(count))keepReplayed(obs,opener,count);
+                    if(first&&!keep.contains(count))keepReplayed(obs,opener,count);
                     throw new IOException(brokenAt(count)+(found==0?Txt.t("el control ya no está","the control is no longer there"):Txt.t("hay varios controles iguales","there are several identical controls")));
                 }
                 String changed=revalidate(obs,index);
@@ -994,7 +1082,7 @@ public final class Engine implements Runnable {
                 }
             }
             log.act(did,control,was,at);
-            route.put(step);count++;opener=pressed;if(awake!=null)awake.acquire(RunBudget.STALL_MS+60000L);
+            if(first)route.put(step);count++;opener=pressed;if(awake!=null)awake.acquire(RunBudget.STALL_MS+60000L);
             Obs before=obs;
             obs=settleAfter(before,kind.equals("restart")?1500:300);
             judge(obs);
@@ -1013,8 +1101,124 @@ public final class Engine implements Runnable {
         replayStates.add(new JSONObject().put("image",stem+".png").put("xml",stem+".xml").put("id",obs.sig.structureKey+PerceptualHash.toHex(obs.hash).substring(0,16)).put("route_step",step)
             .put("title",ExplorationModel.titleOr(titleWithVariant(obs),obs.looseTitle,opener)));
         log.captured(lookOf(obs),stem+".png",stem+".xml");
+        webIn(obs);
         shownCaptures=replayStates.size();
     }
+
+    // ---------- full audit ----------
+    private void measure(android.content.pm.PackageInfo info){
+        int uid=info.applicationInfo==null?-1:info.applicationInfo.uid;
+        String[] same=context.getPackageManager().getPackagesForUid(uid);
+        long hz=android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK);
+        probe=new AuditProbe(pkg,uid,same!=null&&same.length>1,READER,this::clock,startedAt-elapsedBefore,hz<=0?100:hz,Runtime.getRuntime().availableProcessors());
+        probe.run();
+    }
+    /** The screen has been let go and nothing is measured any more: what was gathered becomes the files of the audit. */
+    private void study(String result){
+        analyzing=true;
+        try{
+            status=Txt.t("Analizando lo capturado…","Studying what was captured…");
+            if(observe)probe.noRest("la_persona_usa_la_app");
+            else if(stop)probe.noRest("detenida_por_la_persona");
+            else if(result.equals("error"))probe.noRest("sesion_con_error");
+            else{pause(2000);probe.rest(()->pause(AuditProbe.REST_MS));}
+            probe.end(TimeZone.getDefault());
+            JSONObject done=log.json(pkg,sessionData());
+            Map<String,Integer> steps=new LinkedHashMap<>();Map<String,String> titles=new LinkedHashMap<>();
+            List<String[]> shots=new ArrayList<>();
+            if(replay!=null)for(JSONObject s:replayStates){steps.put(s.getString("image"),s.getInt("route_step"));titles.put(s.getString("image"),s.optString("title"));shots.add(new String[]{s.getString("image"),s.getString("xml")});}
+            else for(ExplorationModel.Screen s:model.screens.values())if(s.captured){
+                if(captureStep.containsKey(s.id)&&!observe)steps.put(s.image,captureStep.get(s.id));
+                titles.put(s.image,s.title);
+                JSONObject about=captureMeta.get(s.id);String kind=about==null?"":about.optString("kind");
+                if(!kind.equals("video")&&!kind.equals("long"))shots.add(new String[]{s.image,s.xml});
+            }
+            JSONArray sources=probe.logSources();
+            part(AuditFiles.ENVIRONMENT,this::environment);
+            part(AuditFiles.ACCESSIBILITY,()->looksOf(shots,titles));
+            part(AuditFiles.NAVIGATION,()->NavigationReport.of(done,pkg,screenW,screenH,observe?-1:model.pendingCount()));
+            part(AuditFiles.ERRORS,()->probe.logs.json(pkg,done.getJSONArray("interactions"),sources,AuditAnalysis.imagesOf(done)));
+            part(AuditFiles.PERFORMANCE,()->probe.performance(done,titles,observe));
+            part(AuditFiles.ISSUES,()->AuditAnalysis.issues(pkg,done,auditFiles,steps,titles,!observe&&route.length()>0&&route.length()<=ActionPolicy.MAX_ROUTE_STEPS));
+        }catch(Throwable e){auditTrouble("todo",e);}
+        finally{analyzing=false;probe=null;}
+        JSONObject issues=auditFiles.get(AuditFiles.ISSUES);
+        if(!result.equals("error"))status=finalStatus(result)+(issues==null?"":" · "+AuditAnalysis.counted(issues));
+    }
+    private interface Part { JSONObject make()throws Exception; }
+    /** Each file stands on its own: one that fails is said so and does not take the others with it. */
+    private void part(String name,Part p){
+        try{
+            JSONObject o=p.make();String bad=AuditFiles.problem(name,o,pkg,null);
+            if(!bad.isEmpty())throw new IOException(name+": "+bad);
+            auditFiles.put(name,o);
+        }catch(Throwable e){auditTrouble(name,e);}
+    }
+    private void auditTrouble(String what,Throwable e){
+        try{JSONArray a=report.optJSONArray("audit_errors");if(a==null)report.put("audit_errors",a=new JSONArray());a.put(what+": "+human(e));}catch(JSONException ignored){}
+    }
+    private static void pause(long ms){try{Thread.sleep(ms);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+    /** Reads the saved captures one by one, never two images in memory at once. */
+    private JSONObject looksOf(List<String[]> shots,Map<String,String> titles)throws Exception{
+        List<JSONObject> out=new ArrayList<>();int dpi=report.getJSONObject("environment").optInt("density_dpi",DPI);
+        for(String[] s:shots){
+            status=Txt.t("Analizando la captura ","Studying capture ")+(out.size()+1)+Txt.t(" de "," of ")+shots.size();
+            if(hurry){out.add(AuditFiles.of("image",s[0],"title",InteractionReport.safe(titles.getOrDefault(s[0],""),80),"state","sin_analizar","reason","detenido"));continue;}
+            Bitmap b=null;
+            try{
+                String xml=new String(java.nio.file.Files.readAllBytes(new File(dir,s[1]).toPath()),StandardCharsets.UTF_8);
+                try{b=android.graphics.BitmapFactory.decodeFile(new File(dir,s[0]).getPath());}catch(OutOfMemoryError e){b=null;}
+                out.add(VisualAudit.screen(s[0],titles.getOrDefault(s[0],""),xml,b==null?null:new Shot(b),screenW,screenH,dpi));
+            }catch(IOException e){out.add(AuditFiles.of("image",s[0],"state","sin_analizar","reason","archivo_ilegible"));}
+            finally{if(b!=null)b.recycle();}
+        }
+        double scale;try{scale=Double.parseDouble(report.getJSONObject("environment").optString("font_scale"));}catch(NumberFormatException e){scale=1;}
+        return VisualAudit.file(pkg,dpi,scale,out);
+    }
+    /** Pixels of an image a few rows at a time: asking Android for them one by one is slow. */
+    private static final class Shot implements VisualAudit.Pixels {
+        private static final int ROWS=32;
+        private final Bitmap b; private final int w,h; private final int[] rows; private int from=-1;
+        Shot(Bitmap b){this.b=b;w=b.getWidth();h=b.getHeight();rows=new int[w*ROWS];}
+        public int width(){return w;}
+        public int height(){return h;}
+        public int argb(int x,int y){
+            int f=y/ROWS*ROWS;
+            if(f!=from){b.getPixels(rows,0,w,0,f,w,Math.min(ROWS,h-f));from=f;}
+            return rows[(y-f)*w+x];
+        }
+    }
+    private JSONObject environment()throws Exception{
+        JSONObject e=report.getJSONObject("environment");
+        android.content.pm.PackageInfo p=context.getPackageManager().getPackageInfo(pkg,0);android.content.pm.ApplicationInfo a=p.applicationInfo;
+        android.content.res.Configuration c=context.getResources().getConfiguration();
+        android.view.Display main=context.getSystemService(DisplayManager.class).getDisplay(0);
+        android.app.ActivityManager.MemoryInfo m=new android.app.ActivityManager.MemoryInfo();
+        try{context.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);}catch(RuntimeException ignored){}
+        JSONObject app=AuditFiles.of("version",name(p.versionName),"version_code",p.getLongVersionCode(),"target_sdk",a.targetSdkVersion,"min_sdk",a.minSdkVersion,"debuggable",(a.flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0,
+            "profileable",android.os.Build.VERSION.SDK_INT>=29?(Object)a.isProfileableByShell():null);
+        JSONObject device=AuditFiles.of("model",name(android.os.Build.MODEL),"manufacturer",name(android.os.Build.MANUFACTURER),"sdk",android.os.Build.VERSION.SDK_INT,"release",name(android.os.Build.VERSION.RELEASE),
+            "abi",android.os.Build.SUPPORTED_ABIS.length==0?null:name(android.os.Build.SUPPORTED_ABIS[0]),"cores",Runtime.getRuntime().availableProcessors(),"ram_mb",m.totalMem>0?(Object)(m.totalMem/1048576):null,
+            "refresh_hz",main==null?null:(Object)(double)main.getRefreshRate(),"emulator",android.os.Build.HARDWARE.matches("ranchu|goldfish|cutf.*"));
+        JSONObject shown=AuditFiles.of("width",screenW,"height",screenH,"density_dpi",e.optInt("density_dpi"),"orientation",screenW>screenH?"horizontal":"vertical","virtual",!observe);
+        if(!observe)shown.put("render_density_dpi",frame.dpi);
+        JSONObject set=AuditFiles.of("font_scale",number(e.optString("font_scale")),"locale",Locale.getDefault().toLanguageTag(),"night",(c.uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES,
+            "rtl",c.getLayoutDirection()==android.view.View.LAYOUT_DIRECTION_RTL,"animator_scale",global("animator_duration_scale"),"transition_scale",global("transition_animation_scale"),"window_scale",global("window_animation_scale"),"power_save","1".equals(String.valueOf(quiet(3000,"settings","get","global","low_power")).trim()));
+        JSONObject out=AuditFiles.start(pkg).put("mode",mode()).put("app",app).put("engine",AuditFiles.of("version",BuildConfig.VERSION_NAME,"revision",BuildConfig.SOURCE_REVISION))
+            .put("device",device).put("display",shown).put("settings",set).put("scenario",scenario).put("capabilities",AuditProbe.capabilities(pkg,READER,android.os.Build.VERSION.SDK_INT));
+        try{
+            Context sh=context.createPackageContext("com.android.shell",Context.CONTEXT_IGNORE_SECURITY);
+            android.net.ConnectivityManager net=sh.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities n=net.getNetworkCapabilities(net.getActiveNetwork());
+            out.put("network",n==null?AuditFiles.of("kind","sin_red"):AuditFiles.of("kind",n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)?"vpn":n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?"wifi":n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)?"movil":"otra",
+                "metered",!n.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)));
+        }catch(Exception ex){out.put("network",AuditFiles.of("kind","desconocida"));}
+        return out;
+    }
+    private static String name(String s){return s==null?null:s.replaceAll("[^\\w .,:()/$+<>-]","_");}
+    private static Double number(String s){try{return Double.valueOf(s.trim());}catch(RuntimeException e){return null;}}
+    /** A scale nobody has touched is not written down in the phone: it is 1. */
+    private static Double global(String key){String v=quiet(3000,"settings","get","global",key);return v==null?null:v.trim().equals("null")?Double.valueOf(1):number(v);}
 
     // ---------- manual observation of the physical display ----------
     /**
@@ -1139,7 +1343,7 @@ public final class Engine implements Runnable {
     private InteractionLook lookOf(Obs o){
         if(!o.owned)return InteractionLook.away(o.from,o.at,observe&&(o.wins.isEmpty()||hasApp(o.wins)));
         if(o.look==null){
-            log.typed(o.typed);
+            log.typed(o.typed);if(probe!=null)probe.logs.typed(o.typed);
             List<int[]> masks=new ArrayList<>(ActionPolicy.privateRects(o.nodes));masks.addAll(ActionPolicy.foreignOverlays(o.wins,pkg));
             o.look=InteractionLook.of(o.nodes,Math.max(1,o.windows),o.w,o.h,o.thumb,masks,o.heading,o.from,o.at);
             for(ActionPolicy.Win w:o.wins)o.look.keyboard|=w.type==ActionPolicy.Win.INPUT_METHOD;
@@ -1617,6 +1821,18 @@ public final class Engine implements Runnable {
             out.put(InteractionReport.FILE,interactions);
             agent.put("interactions",InteractionReport.declared(done));
         }
+        if(!auditFiles.isEmpty()){
+            Set<String> kept=new HashSet<>();
+            Set<String> names=new HashSet<>(out.keySet());names(dir,"",names);
+            for(Map.Entry<String,JSONObject> f:auditFiles.entrySet()){
+                String bad=AuditFiles.problem(f.getKey(),f.getValue(),pkg,names);
+                if(!bad.isEmpty()){auditTrouble(f.getKey(),new IOException(bad));continue;}
+                byte[] b=AuditFiles.bytes(f.getKey(),f.getValue());if(b!=null){out.put(f.getKey(),b);kept.add(f.getKey());}}
+            agent.put("audit",AuditFiles.declared(kept));
+            String text=AuditMarkdown.of(auditFiles);
+            byte[] rest=out.get("REPORT.md");
+            out.put("REPORT.md",((rest==null?"# APK Explorer · "+pkg+"\n":new String(rest,StandardCharsets.UTF_8))+"\n"+text).getBytes(StandardCharsets.UTF_8));
+        }
         byte[] agentBytes=ActionPolicy.fitting(agent,"events","edges");
         if(agentBytes==null)throw new IOException(Txt.t("agent.json supera el tamaño máximo","agent.json is over the size limit"));
         out.put("agent.json",agentBytes);
@@ -1648,6 +1864,10 @@ public final class Engine implements Runnable {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         writeZip(out);
         return out.toByteArray();
+    }
+    private static void names(File folder,String prefix,Set<String> into){
+        File[] kids=folder.listFiles();
+        if(kids!=null)for(File k:kids)if(k.isDirectory())names(k,prefix+k.getName()+"/",into);else into.add(prefix+k.getName());
     }
     private void addDir(ZipOutputStream z,File folder,String prefix)throws IOException{
         File[] kids=folder.listFiles();if(kids==null)return;

@@ -336,6 +336,6 @@ final class InteractionReport {
             default: return Txt.t("terminó la sesión", "the session ended");
         }
     }
-    private static String inline(String s) { return s.replace('`', '\'').replace('|', '/').replace('<', '‹').replace('>', '›').replace("[", "(").replace("]", ")"); }
-    private static String seconds(long ms) { return String.format(Locale.ROOT, "%.1f s", ms / 1000.0); }
+    static String inline(String s) { return s.replace('`', '\'').replace('|', '/').replace('<', '‹').replace('>', '›').replace("[", "(").replace("]", ")"); }
+    static String seconds(long ms) { return String.format(Locale.ROOT, "%.1f s", ms / 1000.0); }
 }

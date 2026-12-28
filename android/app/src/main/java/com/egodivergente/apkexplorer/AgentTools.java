@@ -72,7 +72,7 @@ final class AgentTools implements McpServer.Tools {
         Engine e; Thread w;
         synchronized (lock) { e = current; w = worker; }
         if (e == null || w == null || !w.isAlive()) return;
-        e.stop = true;
+        e.halt();
         try { w.join(waitMs); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }
 
@@ -282,7 +282,7 @@ final class AgentTools implements McpServer.Tools {
         String id = AgentPolicy.sessionArg(a, "session_id");
         Engine e = live(id);
         if (e == null || ended(e)) throw new ToolError(Txt.t("Esa sesión no está en marcha.", "That session is not running."));
-        e.stop = true;
+        e.halt();
         long until = System.currentTimeMillis() + 15000;
         while (!ended(e) && System.currentTimeMillis() < until) Thread.sleep(200);
         return Result.json(statusOf(e));

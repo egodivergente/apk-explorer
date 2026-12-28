@@ -14,7 +14,7 @@ public final class ArchiveValidator {
     /** Where versions up to 1.1.0 cut a long run short: their archives are still valid. */
     static final int LEGACY_ROUTE_STEPS=160;
     static final int AGENT_SCHEMA=2, ROUTE_SCHEMA=1;
-    private static final Pattern NAME=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4,6}\\.(png|xml|mp4)|agent\\.json|route\\.json|interactions\\.json|exploration\\.json|AUDIT\\.md|REPORT\\.md|index\\.html");
+    private static final Pattern NAME=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4,6}\\.(png|xml|mp4)|agent\\.json|route\\.json|interactions\\.json|(performance|navigation|errors|accessibility|environment|issues)\\.json|exploration\\.json|AUDIT\\.md|REPORT\\.md|index\\.html");
     private static final Pattern PACKAGE=Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
     private static final Set<String> STATUSES=new HashSet<>(Arrays.asList("finished_partial","finished_complete","stopped","external_boundary","replay_complete","observed","error"));
     private static final Set<String> KINDS=new HashSet<>(Arrays.asList("back","click","restart","scroll"));
@@ -133,6 +133,18 @@ public final class ArchiveValidator {
             if(bad.isEmpty())r.put("interactions",log.getJSONArray("interactions").length());
             else errors.add(Txt.t("Registro de acciones: ","Action log: ")+bad+".");
         }
+        JSONObject audit=agent.optJSONObject("audit");
+        Set<String> announced=new HashSet<>();
+        JSONArray listed=audit==null?null:audit.optJSONArray("files");
+        for(int i=0;listed!=null&&i<listed.length();i++)announced.add(listed.optString(i));
+        if(audit!=null&&audit.optInt("schema")!=AuditFiles.SCHEMA)errors.add(Txt.t("Versión de auditoría no admitida.","Audit version not supported."));
+        else for(String f:AuditFiles.ALL){
+            if(announced.contains(f)!=json.containsKey(f)){errors.add(Txt.t("Auditoría: ","Audit: ")+f+Txt.t(" no coincide con agent.json."," does not match agent.json."));continue;}
+            if(!announced.contains(f))continue;
+            String bad=AuditFiles.problem(f,AuditFiles.parse(json.get(f)),pkg,names);
+            if(!bad.isEmpty())errors.add(Txt.t("Auditoría: ","Audit: ")+f+": "+bad+".");
+        }
+        if(!announced.isEmpty())r.put("audit",announced.size());
         byte[] routeBytes=json.get("route.json");
         if(routeBytes!=null){
             r.put("has_route",true);

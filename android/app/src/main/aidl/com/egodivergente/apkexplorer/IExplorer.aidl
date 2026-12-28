@@ -20,4 +20,6 @@ interface IExplorer {
     String watch() = 15;
     ParcelFileDescriptor receiveVideo(String about) = 16;
     String videoResult() = 17;
+    String capabilities(String packageName) = 18;
+    String startAudit(String request) = 19;
 }

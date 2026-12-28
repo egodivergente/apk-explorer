@@ -21,7 +21,8 @@ SESSION_TIMEOUT = 10 * 60
 #: A Java int: the engine keeps as many captures as asked, with no ceiling of its own.
 MAX_INT = 2 ** 31 - 1
 MAX_ROUTE_STEPS = 3000
-REPORTS = ("agent.json", "route.json", "interactions.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json")
+AUDIT_FILES = ("issues.json", "performance.json", "navigation.json", "errors.json", "accessibility.json", "environment.json")
+REPORTS = ("agent.json", "route.json", "interactions.json", *AUDIT_FILES, "AUDIT.md", "REPORT.md", "index.html", "exploration.json")
 ENTRY = re.compile(r"screens/[a-z0-9-]{1,60}/[0-9]{3,6}-[a-z0-9-]{1,80}\.(png|xml|mp4)|screen-[0-9]{4,6}\.(png|xml|mp4)")
 PACKAGE_NAME = re.compile(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+")
 APK_PATH = re.compile(r"/[\w./~=+-]+\.apk")

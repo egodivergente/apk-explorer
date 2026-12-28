@@ -35,6 +35,13 @@ final class AuditAnalysis {
         cover.put(state("estabilidad", logs ? "medido" : "sin_datos", e == null ? 0 : count(e, "events")));
         return AuditFiles.start(pkg).put("issues", new JSONArray(all.size() > MAX ? all.subList(0, MAX) : all)).put("by_severity", by).put("not_listed", Math.max(0, all.size() - MAX)).put("coverage", cover);
     }
+    /** "3 graves · 5 medias", only with those there are. */
+    static String counted(JSONObject issues) {
+        JSONObject by = issues.optJSONObject("by_severity"); List<String> l = new ArrayList<>();
+        String[] one = {Txt.t("grave", "high"), Txt.t("media", "medium"), Txt.t("leve", "low"), Txt.t("a saber", "for information")}, many = {Txt.t("graves", "high"), Txt.t("medias", "medium"), Txt.t("leves", "low"), Txt.t("a saber", "for information")};
+        for (int i = 0; by != null && i < SEVERITIES.size(); i++) { int n = by.optInt(SEVERITIES.get(i)); if (n > 0) l.add(n + " " + (n == 1 ? one[i] : many[i])); }
+        return String.join(" · ", l);
+    }
     private static int rank(JSONObject x) { return x.optString("confidence").equals("alta") ? 0 : x.optString("confidence").equals("media") ? 1 : 2; }
     private static int count(JSONObject o, String k) { return o.optJSONArray(k) == null ? 0 : o.optJSONArray(k).length(); }
     private static JSONObject state(String area, String state, int count) { return AuditFiles.of("area", area, "state", state, "count", count); }

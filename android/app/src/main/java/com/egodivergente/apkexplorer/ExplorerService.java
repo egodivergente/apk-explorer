@@ -35,6 +35,20 @@ public final class ExplorerService extends IExplorer.Stub {
         new Thread(engine,"explorer-observe").start();
         return Txt.t("Abre la app y pulsa Capturar en cada pantalla.","Open the app and tap Capture on each screen.");
     }
+    /** What an audit of an app could measure on this phone. Only asks: nothing is opened or changed. */
+    public String capabilities(String pkg) {
+        if(!ActionPolicy.validPackage(pkg)) return "[]";
+        return AuditProbe.capabilities(pkg,Engine.READER,android.os.Build.VERSION.SDK_INT).toString();
+    }
+    /** "" when it has started, or why it has not. @param request see AuditRequest */
+    public synchronized String startAudit(String request) {
+        if(busy()) return alreadyRunning();
+        try {
+            engine=Engine.audit(context,AuditRequest.parse(request));
+            new Thread(engine,"explorer-audit").start();
+            return "";
+        }catch(Exception e){return e.getMessage()==null?invalidRequest():e.getMessage();}
+    }
     public String capture() {
         Engine e=engine;
         return e==null ? Engine.refused(Txt.t("no hay ninguna sesión en marcha","no session is running")) : e.requestCapture();
@@ -69,7 +83,7 @@ public final class ExplorerService extends IExplorer.Stub {
             return Txt.t("Repitiendo el recorrido guardado…","Repeating the saved run…");
         }catch(Exception e){return Txt.t("No se puede repetir: ","It can't be repeated: ")+e.getMessage();}
     }
-    public void stop() { Engine e=engine; if(e!=null) e.stop=true; }
+    public void stop() { Engine e=engine; if(e!=null) e.halt(); }
     /** Reliable pipe: if writing fails the reader gets an error on close instead of a silently truncated ZIP. */
     public ParcelFileDescriptor exportZip() {
         Engine e=engine;

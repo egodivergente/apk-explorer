@@ -44,6 +44,11 @@ final class PerfParser {
         String[] f = stat.substring(end + 1).trim().split("\\s+");
         try { return f.length < 20 ? -1 : Long.parseLong(f[19]); } catch (NumberFormatException e) { return -1; }
     }
+    static int threads(String stat) {
+        int end = stat == null ? -1 : stat.lastIndexOf(')');
+        String[] f = end < 0 ? new String[0] : stat.substring(end + 1).trim().split("\\s+");
+        return f.length > 17 && f[17].matches("\\d{1,6}") ? Integer.parseInt(f[17]) : -1;
+    }
     /** 100 % is one core busy all the time, so it can be over 100. NaN when it cannot be told. */
     static double cpu(long ticksBefore, long ticksAfter, long ms, long hz) {
         return ticksBefore < 0 || ticksAfter < ticksBefore || ms <= 0 || hz <= 0 ? Double.NaN : (ticksAfter - ticksBefore) * 1000.0 / hz * 100 / ms;

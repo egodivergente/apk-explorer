@@ -48,6 +48,8 @@ final class ExportReview {
         JSONObject route;
         /** What was done and what followed; null when the capture has none or it cannot be trusted. */
         JSONObject log;
+        /** The technical files of a full audit, by name; empty when the capture was not audited. */
+        Map<String,JSONObject> audit=Collections.emptyMap();
         final List<Item> items=new ArrayList<>();
         boolean hasVideo(boolean[] selected){for(int i=0;i<items.size();i++)if(selected[i]&&!items.get(i).video.isEmpty())return true;return false;}
         int flagged(){int n=0;for(Item i:items)if(!i.risks.isEmpty())n++;return n;}
@@ -115,6 +117,7 @@ final class ExportReview {
         }
         s.route=s.failed?null:route(zip,s);
         s.log=log(zip,s.pkg);
+        s.audit=AuditFiles.read(zip,s.pkg);
         return s;
     }
 
@@ -188,6 +191,7 @@ final class ExportReview {
         if(n==0)throw new IOException(Txt.t("Selecciona al menos una captura.","Select at least one capture."));
         boolean withRoute=routeIncluded(s,selected,technical);
         boolean withLog=false;
+        Map<String,JSONObject> audit=new LinkedHashMap<>();
         long[] total={0};
         try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)))){
             JSONArray states=new JSONArray();
@@ -223,13 +227,18 @@ final class ExportReview {
             JSONObject log=technical&&s.log!=null?InteractionReport.exported(s.log,files,n==s.items.size(),s.pkg):null;
             byte[] logged=log==null?null:InteractionReport.bytes(log);
             if(logged!=null){entry(z,InteractionReport.FILE,logged,total);agent.put("interactions",InteractionReport.declared(log));withLog=true;}
-            if(technical)entry(z,"REPORT.md",report(s,n,videos,withRoute,withLog?log:null).getBytes(StandardCharsets.UTF_8),total);
+            if(technical&&!s.audit.isEmpty()){
+                List<String> reports=new ArrayList<>();if(withRoute)reports.add("route.json");if(withLog)reports.add(InteractionReport.FILE);
+                for(Map.Entry<String,byte[]> f:AuditFiles.chosen(s.audit,files,reports,n==s.items.size(),audit).entrySet())entry(z,f.getKey(),f.getValue(),total);
+                if(!audit.isEmpty())agent.put("audit",AuditFiles.declared(audit.keySet()));
+            }
+            if(technical)entry(z,"REPORT.md",report(s,n,videos,withRoute,withLog?log:null,audit).getBytes(StandardCharsets.UTF_8),total);
             entry(z,"agent.json",agent.toString(2).getBytes(StandardCharsets.UTF_8),total);
         }catch(JSONException e){throw new IOException(Txt.t("No se pudo preparar agent.json.","agent.json could not be prepared."));}
-        verify(out,n,technical,withRoute,withLog);
+        verify(out,n,technical,withRoute,withLog,audit.keySet());
     }
 
-    static String report(ExportPlan s,int n,int videos,boolean withRoute,JSONObject log){
+    static String report(ExportPlan s,int n,int videos,boolean withRoute,JSONObject log,Map<String,JSONObject> audit){
         return Txt.t("# Exportación revisada\n\n","# Reviewed export\n\n")
             +"- App: "+s.pkg+(s.appVersion.isEmpty()?"":" "+s.appVersion)+"\n"
             +(s.failed?Txt.t("- Resultado: la exploración terminó con error; evidencia parcial\n","- Result: the run ended with an error; partial evidence\n"):"")
@@ -239,7 +248,7 @@ final class ExportReview {
             +Txt.t("- Recorrido: ","- Run: ")+(!withRoute?Txt.t("no incluido","not included"):s.routeTruncated?Txt.t("truncado (route.json: ","cut short (route.json: ")+prefix(s)+Txt.t("); no se puede repetir completo","); it cannot be repeated whole"):Txt.t("incluido (route.json)","included (route.json)"))+"\n"
             +(log==null?"":Txt.t("- Acciones y resultados: ","- Actions and results: ")+log.optJSONArray("interactions").length()+" ("+InteractionReport.FILE+")\n")+"\n"
             +Txt.t("La cobertura es parcial. Las imágenes, los vídeos y los árboles pueden mostrar datos de la app; revísalos antes de compartirlos.\n","Coverage is partial. Images, videos and trees can show data from the app; review them before sharing.\n")
-            +InteractionReport.markdown(log);
+            +InteractionReport.markdown(log)+(audit.isEmpty()?"":AuditMarkdown.of(audit));
     }
 
     static String prefix(ExportPlan s){
@@ -282,7 +291,7 @@ final class ExportReview {
     }
 
     /** Re-reads the written file so the caller only ever receives a ZIP whose contents match the selection. */
-    static void verify(File out,int n,boolean technical,boolean withRoute,boolean withLog)throws IOException{
+    static void verify(File out,int n,boolean technical,boolean withRoute,boolean withLog,Set<String> audit)throws IOException{
         try(ZipFile zip=new ZipFile(out)){
             Set<String> names=new HashSet<>();
             Enumeration<? extends ZipEntry> all=zip.entries();
@@ -297,6 +306,11 @@ final class ExportReview {
             if(withLog){
                 expected.add(InteractionReport.FILE);
                 if(!technical||!InteractionReport.problem(new JSONObject(new String(read(zip,InteractionReport.FILE,MAX_JSON_BYTES),StandardCharsets.UTF_8)),names).isEmpty())throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
+            }
+            if(agent.has("audit")==audit.isEmpty()||!technical&&!audit.isEmpty())throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
+            for(String name:audit){
+                expected.add(name);
+                if(!AuditFiles.problem(name,AuditFiles.parse(read(zip,name,MAX_JSON_BYTES)),agent.getString("package"),names).isEmpty())throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
             }
             for(int i=0;i<n;i++){
                 JSONObject s=states.getJSONObject(i);

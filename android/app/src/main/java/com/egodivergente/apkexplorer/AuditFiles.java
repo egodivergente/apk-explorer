@@ -104,6 +104,7 @@ final class AuditFiles {
     private AuditFiles() { }
 
     static boolean is(String name) { return FILES.containsKey(name); }
+    private static boolean report(String name) { return is(name) || name.equals("route.json") || name.equals(InteractionReport.FILE); }
 
     // ---------- checks ----------
     /** Why a file cannot be trusted, or "" when it can. @param files names of the archive, or null not to look at them */
@@ -130,6 +131,8 @@ final class AuditFiles {
                 return "";
             case IMAGE: case PLACE: case FILE:
                 if (!(v instanceof String)) return no;
+                // A report may be missing for its size: that takes nothing from what quotes it.
+                if (s.kind == Kind.FILE && report((String) v)) return "";
                 return files == null || files.contains(v) ? "" : Txt.t("cita un archivo que falta", "it refers to a missing file");
             case TEXT: return v instanceof String && ((String) v).length() <= s.max + 20 ? "" : no;
             default: return plain(s, v) == null ? no : "";
@@ -181,6 +184,8 @@ final class AuditFiles {
                     if (x != null) to.put(e.getKey(), x);
                 }
                 if ((lost || blank) && !hidden) to.put("hidden", true);
+                // The route only travels whole: without it, what is left are the steps by hand.
+                if (to.has("until_step") && !to.has("file")) { to.remove("until_step"); to.put("kind", "manual"); }
                 return to;
             }
             case LIST: {
@@ -191,7 +196,7 @@ final class AuditFiles {
             }
             case TEXT: { String t = hidden || !(v instanceof String) ? "" : InteractionReport.safe((String) v, s.max); return t.isEmpty() ? null : t; }
             case IMAGE: case PLACE: return v instanceof String ? files.get(v) : null;
-            case FILE: return !(v instanceof String) ? null : files.containsKey(v) ? files.get(v) : is((String) v) || v.equals("route.json") || v.equals(InteractionReport.FILE) ? v : null;
+            case FILE: return !(v instanceof String) ? null : files.get(v);
             default: return plain(s, v);
         }
     }
@@ -202,6 +207,34 @@ final class AuditFiles {
 
     /** Within the size of a JSON file of the archive; the longest lists go first. */
     static byte[] bytes(String name, JSONObject o) throws JSONException { return ActionPolicy.fitting(o, "samples", "timeline", "actions"); }
+
+    /** The files of an archive that hold up, by name. An audit is an extra: what cannot be trusted is left out. */
+    static Map<String, JSONObject> read(java.util.zip.ZipFile zip, String pkg) throws java.io.IOException {
+        Map<String, JSONObject> out = new LinkedHashMap<>();
+        Set<String> names = new HashSet<>();
+        for (Enumeration<? extends java.util.zip.ZipEntry> all = zip.entries(); all.hasMoreElements(); ) names.add(all.nextElement().getName());
+        for (String n : ALL) {
+            if (!names.contains(n)) continue;
+            JSONObject o = parse(ExportReview.read(zip, n, ActionPolicy.MAX_JSON_BYTES));
+            if (problem(n, o, pkg, names).isEmpty()) out.put(n, o);
+        }
+        return out;
+    }
+    /** What travels of an audit with a choice of captures, by name. Issues go last: they quote the others. */
+    static Map<String, byte[]> chosen(Map<String, JSONObject> from, Map<String, String> captures, Collection<String> reports, boolean everything, Map<String, JSONObject> kept) throws JSONException {
+        Map<String, String> files = new HashMap<>(captures);
+        for (String r : reports) files.put(r, r);
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        for (int i = ALL.size() - 1; i >= 0; i--) {
+            String n = ALL.get(i);
+            if (!from.containsKey(n)) continue;
+            JSONObject o = exported(n, from.get(n), files, everything);
+            byte[] b = bytes(n, o);
+            if (b == null) continue;
+            out.put(n, b); kept.put(n, o); files.put(n, n);
+        }
+        return out;
+    }
 
     /** How agent.json announces them. */
     static JSONObject declared(Collection<String> names) throws JSONException {
