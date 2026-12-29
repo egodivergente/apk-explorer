@@ -175,8 +175,13 @@ public final class ExplorationModel {
         Edge e = new Edge();
         e.from = p.from; e.to = to.id; e.key = p.actKey; e.label = p.label; e.step = actionsDone;
         if (p.type.equals("back")) {
-            if (to == from) { backBroken.add(from.id); e.outcome = "sin_cambio"; warn(Txt.t("Atrás no cambió la pantalla ", "Back did not change screen ") + from.id, from.id); }
-            else { backDest.put(p.from, to.id); e.outcome = isNew ? "nueva" : "conocida"; }
+            if (to == from) {
+                if (backDest.remove(from.id) != null) {
+                    loops++;
+                    events.add(new Event("loop", Txt.t("Atrás dejó de avanzar. Se descarta la ruta anterior", "Back stopped working. Retiring the previous route"), from.id, actionsDone));
+                }
+                backBroken.add(from.id); e.outcome = "sin_cambio"; warn(Txt.t("Atrás no cambió la pantalla ", "Back did not change screen ") + from.id, from.id); }
+            else { backBroken.remove(p.from); backDest.put(p.from, to.id); e.outcome = isNew ? "nueva" : "conocida"; }
         } else if (p.type.equals("click") && from != null) {
             Act a = from.act(p.actKey);
             if (to == from) {
@@ -256,9 +261,15 @@ public final class ExplorationModel {
             if (a.status.equals("skipped") && (a.reason.startsWith("profundidad máxima (") || a.reason.startsWith("maximum depth ("))) { a.status = "pending"; a.reason = ""; }
     }
 
+    // Repeated controls across variants of a screen lose priority but remain reachable.
+    private final Map<String, Integer> explored = new HashMap<>();
+    private double priority(Act a) {
+        return a.rank + 12.0 * Math.min(6, explored.getOrDefault(a.key, 0));
+    }
+
     public Act bestPending(Screen s) {
         Act best = null;
-        for (Act a : s.acts) if (a.status.equals("pending") && a.attempts < 2 && !excluded.contains(a) && (best == null || a.rank < best.rank)) best = a;
+        for (Act a : s.acts) if (a.status.equals("pending") && a.attempts < 2 && !excluded.contains(a) && (best == null || priority(a) < priority(best))) best = a;
         return best;
     }
 
@@ -291,7 +302,7 @@ public final class ExplorationModel {
                 if (x.unreachable) { abandoned = true; continue; }
                 Integer d = dist.get(x.id);
                 if (d == null) { unreachable.add(x); continue; }
-                double score = a.rank + 12.0 * x.depth + 4.0 * d;
+                double score = priority(a) + 12.0 * x.depth + 4.0 * d;
                 if (score < bestScore) { bestScore = score; bestScreen = x; bestAct = a; }
             }
             if (bestScreen == null) {
@@ -341,8 +352,9 @@ public final class ExplorationModel {
             if (y == null || y.unreachable) continue;
             Hop h = new Hop(); h.type = "click"; h.act = a; h.from = x; h.to = y; out.add(h);
         }
+        if (backBroken.contains(x.id)) return out;
         String bd = backDest.get(x.id);
-        if (bd == null && !x.parent.isEmpty() && !backBroken.contains(x.id)) bd = x.parent;
+        if (bd == null && !x.parent.isEmpty()) bd = x.parent;
         if (bd != null && !bd.equals(x.id) && screens.containsKey(bd)) {
             Hop h = new Hop(); h.type = "back"; h.from = x; h.to = screens.get(bd); out.add(h);
         }
@@ -354,7 +366,9 @@ public final class ExplorationModel {
         Pending p = new Pending();
         p.from = current;
         switch (d.type) {
-            case CLICK: p.type = "click"; p.actKey = d.act.key; p.label = d.act.label; p.explore = d.exploring; d.act.attempts++;
+            case CLICK: p.type = "click"; p.actKey = d.act.key; p.label = d.act.label; p.explore = d.exploring;
+                if (d.exploring) explored.merge(d.act.key, 1, Integer::sum);
+                d.act.attempts++;
                 // A navigation hop that keeps failing to reach its destination is retired after three tries.
                 if (!d.exploring) { d.act.hopTries++; if (d.act.hopTries >= 3) d.act.broken = Math.max(d.act.broken, 2); } actionsDone++; if (!d.exploring) navigationActions++; break;
             case BACK: p.type = "back"; p.label = Txt.t("Atrás","Back"); actionsDone++; navigationActions++; break;
