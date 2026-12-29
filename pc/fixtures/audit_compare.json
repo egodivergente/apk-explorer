@@ -1,0 +1,2222 @@
+{
+ "after": {
+  "accessibility.json": {
+   "counts": [
+    {
+     "count": 2,
+     "rule": "objetivo_pequeno"
+    },
+    {
+     "count": 2,
+     "rule": "sin_etiqueta"
+    }
+   ],
+   "density_dpi": 320,
+   "font_scale": 1,
+   "limits": [
+    "candidatos_por_revisar",
+    "zona_tactil_ampliada_no_visible",
+    "contraste_estimado_de_la_imagen",
+    "capturas_largas_y_videos_sin_analizar",
+    "sin_lector_de_pantalla"
+   ],
+   "package": "com.ejemplo.app",
+   "schema": 1,
+   "screens": [
+    {
+     "contrast_measured": 0,
+     "contrast_unknown": 0,
+     "controls": 1,
+     "findings": [
+      {
+       "confidence": "media",
+       "measured": 20,
+       "required": 48,
+       "rule": "objetivo_pequeno",
+       "severity": "media",
+       "unit": "dp",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      },
+      {
+       "confidence": "alta",
+       "rule": "sin_etiqueta",
+       "severity": "media",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      }
+     ],
+     "image": "a.png",
+     "nodes": 2,
+     "state": "no_analizada",
+     "texts": 0,
+     "title": "Inicio",
+     "web_nodes": 0
+    },
+    {
+     "contrast_measured": 0,
+     "contrast_unknown": 0,
+     "controls": 1,
+     "findings": [
+      {
+       "confidence": "media",
+       "measured": 20,
+       "required": 48,
+       "rule": "objetivo_pequeno",
+       "severity": "media",
+       "unit": "dp",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      },
+      {
+       "confidence": "alta",
+       "rule": "sin_etiqueta",
+       "severity": "media",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      }
+     ],
+     "image": "b.png",
+     "nodes": 2,
+     "state": "analizada",
+     "texts": 0,
+     "title": "Ajustes",
+     "web_nodes": 0
+    }
+   ]
+  },
+  "environment.json": {
+   "device": {
+    "model": "Dos"
+   },
+   "mode": "explore",
+   "package": "com.ejemplo.app",
+   "scenario": "letra_grande",
+   "schema": 1,
+   "settings": {
+    "night": true
+   }
+  },
+  "errors.json": {
+   "counts": {
+    "error": 2,
+    "fatal": 1,
+    "other": 0,
+    "warning": 0
+   },
+   "events": [
+    {
+     "after": {
+      "causal": false,
+      "gap_ms": 200,
+      "order": 8
+     },
+     "at_ms": 8200,
+     "count": 1,
+     "exception": "java.lang.NullPointerException",
+     "id": "E-3dd093488b",
+     "image": "b.png",
+     "level": "fatal",
+     "message": "Pago",
+     "process": "app",
+     "tag": "AndroidRuntime",
+     "type": "crash"
+    }
+   ],
+   "not_listed": 0,
+   "package": "com.ejemplo.app",
+   "schema": 1,
+   "sources": [
+    {
+     "available": true,
+     "source": "logcat"
+    }
+   ]
+  },
+  "issues.json": {
+   "by_severity": {
+    "alta": 1,
+    "baja": 0,
+    "info": 2,
+    "media": 8
+   },
+   "coverage": [
+    {
+     "area": "visual",
+     "count": 2,
+     "state": "medido"
+    },
+    {
+     "area": "interaccion",
+     "count": 9,
+     "state": "parcial"
+    },
+    {
+     "area": "rendimiento",
+     "count": 1,
+     "state": "medido"
+    },
+    {
+     "area": "estabilidad",
+     "count": 1,
+     "state": "medido"
+    }
+   ],
+   "issues": [
+    {
+     "area": "estabilidad",
+     "at_ms": 8200,
+     "confidence": "alta",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "interactions.json",
+       "kind": "datos",
+       "ref": "8"
+      },
+      {
+       "file": "errors.json",
+       "kind": "datos",
+       "ref": "E-3dd093488b"
+      }
+     ],
+     "expected": "The app neither closes nor freezes.",
+     "id": "I-f86ccd2584",
+     "image": "b.png",
+     "interaction": 8,
+     "limits": "It is linked to the last action by time; that does not prove it was the cause.",
+     "observed": "java.lang.NullPointerException: Pago. It happened 200 ms after action 8",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 3000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 3,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 4000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 4,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 5000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 5,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 6000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 6,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 7000,
+        "control": "Preferencias",
+        "image": "a.png",
+        "order": 7,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 8000,
+        "control": "Guardar",
+        "image": "b.png",
+        "order": 8,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 1
+     },
+     "rule": "crash",
+     "screen": "Ajustes",
+     "severity": "alta",
+     "status": "comprobado",
+     "title": "The app crashed"
+    },
+    {
+     "area": "accesibilidad",
+     "confidence": "alta",
+     "count": 1,
+     "evidence": [
+      {
+       "bounds": [
+        600,
+        100,
+        640,
+        140
+       ],
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "file": "accessibility.json",
+       "kind": "datos"
+      }
+     ],
+     "expected": "A name that says what it is for.",
+     "id": "I-23745a2c15",
+     "image": "a.png",
+     "observed": "An unnamed control: it has no text or description for a screen reader",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "rule": "sin_etiqueta",
+     "screen": "Inicio",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Control without a name",
+     "where": {
+      "bounds": [
+       600,
+       100,
+       640,
+       140
+      ],
+      "class": "android.widget.ImageButton"
+     }
+    },
+    {
+     "area": "accesibilidad",
+     "confidence": "media",
+     "count": 1,
+     "evidence": [
+      {
+       "bounds": [
+        600,
+        100,
+        640,
+        140
+       ],
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "accessibility.json",
+       "kind": "datos"
+      }
+     ],
+     "expected": "At least 48 dp per side (Android guideline).",
+     "id": "I-5c4b66785d",
+     "image": "b.png",
+     "limits": "The app may enlarge the touch area without it being visible from outside.",
+     "measured": 20,
+     "observed": "An unnamed control: it measures 20 dp on its short side",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 1
+     },
+     "required": 48,
+     "rule": "objetivo_pequeno",
+     "screen": "Ajustes",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Control hard to press because of its size",
+     "unit": "dp",
+     "where": {
+      "bounds": [
+       600,
+       100,
+       640,
+       140
+      ],
+      "class": "android.widget.ImageButton"
+     }
+    },
+    {
+     "area": "rendimiento",
+     "at_ms": 7000,
+     "confidence": "media",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "interactions.json",
+       "kind": "datos",
+       "ref": "7"
+      }
+     ],
+     "expected": "Under 1 s, or a sign that it is working.",
+     "id": "I-dab681f77d",
+     "image": "a.png",
+     "interaction": 7,
+     "limits": "Time between looks at the tree of the screen, not from the clock of the app.",
+     "observed": "«Preferencias»: 3.5 s until the first change seen",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 3000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 3,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 4000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 4,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 5000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 5,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 6000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 6,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 7000,
+        "control": "Preferencias",
+        "image": "a.png",
+        "order": 7,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "rule": "respuesta_lenta",
+     "screen": "Inicio",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Slow response"
+    },
+    {
+     "area": "rendimiento",
+     "confidence": "baja",
+     "count": 1,
+     "evidence": [
+      {
+       "file": "performance.json",
+       "kind": "datos",
+       "ref": "growth"
+      }
+     ],
+     "expected": "It stays level when the same run is repeated.",
+     "id": "I-0abdcced4d",
+     "limits": "It is a sign of a leak, not a proof: it may also be a cache. A heap dump of the app settles it.",
+     "measured": 12.6953125,
+     "observed": "It goes up 12.7 MB in 5 rounds",
+     "rule": "memoria_creciente",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Memory grows when the run is repeated",
+     "unit": "mb"
+    },
+    {
+     "area": "interaccion",
+     "at_ms": 1000,
+     "confidence": "media",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "interactions.json",
+       "kind": "datos",
+       "ref": "1"
+      }
+     ],
+     "id": "I-50d626764e",
+     "image": "a.png",
+     "interaction": 1,
+     "limits": "The person or the engine may have done it on purpose.",
+     "observed": "Inicio → Ajustes, 3 times in a row",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "rule": "bucle",
+     "screen": "Inicio",
+     "severity": "info",
+     "status": "candidato",
+     "title": "Going round the same screens",
+     "unplaced": true
+    },
+    {
+     "area": "interaccion",
+     "confidence": "baja",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "file": "navigation.json",
+       "kind": "datos"
+      }
+     ],
+     "id": "I-f0d3c671dd",
+     "image": "a.png",
+     "limits": "It may be a useful shortcut.",
+     "observed": "«Ajustes», «Preferencias» lead to “Ajustes”",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "rule": "camino_redundante",
+     "screen": "Inicio",
+     "severity": "info",
+     "status": "candidato",
+     "title": "Several controls lead to the same place",
+     "unplaced": true
+    }
+   ],
+   "not_listed": 0,
+   "package": "com.ejemplo.app",
+   "schema": 1
+  },
+  "navigation.json": {
+   "coverage": {
+    "complete": false,
+    "pending_actions": 0,
+    "source": "acciones_del_motor"
+   },
+   "edges": [
+    {
+     "action": "pulsar",
+     "control": "Ajustes",
+     "count": 3,
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "orders": [
+      1,
+      3,
+      5
+     ],
+     "outcome": "navegacion",
+     "response_ms_avg": 200,
+     "to": "S-7c99192b9e",
+     "to_image": "b.png"
+    },
+    {
+     "action": "pulsar",
+     "control": "Inicio",
+     "count": 3,
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "orders": [
+      2,
+      4,
+      6
+     ],
+     "outcome": "navegacion",
+     "response_ms_avg": 200,
+     "to": "S-8432ba5b78",
+     "to_image": "a.png"
+    },
+    {
+     "action": "pulsar",
+     "control": "Preferencias",
+     "count": 1,
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "orders": [
+      7
+     ],
+     "outcome": "navegacion",
+     "response_ms_avg": 3500,
+     "to": "S-7c99192b9e",
+     "to_image": "b.png"
+    },
+    {
+     "action": "pulsar",
+     "control": "Guardar",
+     "count": 2,
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "orders": [
+      8,
+      9
+     ],
+     "outcome": "sin_cambio_visible",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png"
+    }
+   ],
+   "loops": [
+    {
+     "image": "a.png",
+     "orders": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "screens": [
+      "S-8432ba5b78",
+      "S-7c99192b9e"
+     ],
+     "times": 3
+    }
+   ],
+   "no_response": [
+    {
+     "bounds": [
+      40,
+      200,
+      340,
+      300
+     ],
+     "control": "Guardar",
+     "image": "b.png",
+     "orders": [
+      8,
+      9
+     ],
+     "responded": 0,
+     "screen": "S-7c99192b9e",
+     "state": "repetido",
+     "times": 2
+    }
+   ],
+   "package": "com.ejemplo.app",
+   "redundant": [
+    {
+     "controls": [
+      "Ajustes",
+      "Preferencias"
+     ],
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "to": "S-7c99192b9e"
+    }
+   ],
+   "schema": 1,
+   "screens": [
+    {
+     "entries": 3,
+     "exit_state": "con_salida",
+     "exits": 4,
+     "height": 1600,
+     "id": "S-8432ba5b78",
+     "image": "a.png",
+     "paths": [],
+     "points": [
+      {
+       "action": "pulsar",
+       "basis": "centro_del_control",
+       "bounds": [
+        0.05,
+        0.12,
+        0.47,
+        0.19
+       ],
+       "count": 4,
+       "exact": false,
+       "no_change": 0,
+       "x": 0.26,
+       "y": 0.15
+      }
+     ],
+     "stay_ms": 1500,
+     "title": "Inicio",
+     "visits": 4,
+     "width": 720
+    },
+    {
+     "entries": 4,
+     "exit_state": "con_salida",
+     "exits": 3,
+     "height": 1600,
+     "id": "S-7c99192b9e",
+     "image": "b.png",
+     "paths": [],
+     "points": [
+      {
+       "action": "pulsar",
+       "basis": "centro_del_control",
+       "bounds": [
+        0.05,
+        0.12,
+        0.47,
+        0.19
+       ],
+       "count": 5,
+       "exact": false,
+       "no_change": 2,
+       "x": 0.26,
+       "y": 0.15
+      }
+     ],
+     "stay_ms": 1500,
+     "title": "Ajustes",
+     "visits": 4,
+     "width": 720
+    }
+   ],
+   "timeline": [
+    {
+     "action": "pulsar",
+     "at_ms": 1000,
+     "control": "Ajustes",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 1,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 1500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 2000,
+     "control": "Inicio",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 2,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-8432ba5b78",
+     "to_image": "a.png",
+     "until_ms": 2500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 3000,
+     "control": "Ajustes",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 3,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 3500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 4000,
+     "control": "Inicio",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 4,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-8432ba5b78",
+     "to_image": "a.png",
+     "until_ms": 4500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 5000,
+     "control": "Ajustes",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 5,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 5500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 6000,
+     "control": "Inicio",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 6,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-8432ba5b78",
+     "to_image": "a.png",
+     "until_ms": 6500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 7000,
+     "control": "Preferencias",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 7,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 7500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 8000,
+     "control": "Guardar",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 8,
+     "origin": "motor",
+     "outcome": "sin_cambio_visible",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 8500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 9000,
+     "control": "Guardar",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 9,
+     "origin": "motor",
+     "outcome": "sin_cambio_visible",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 9500
+    }
+   ],
+   "transitions": {
+    "animated": 0,
+    "loading": 0,
+    "max_ms": 3500,
+    "measured": 7,
+    "median_ms": 200,
+    "p95_ms": 3500,
+    "unsettled": 0
+   }
+  },
+  "performance.json": {
+   "growth": {
+    "pss_kb_per_round": 4350,
+    "rounds": 5,
+    "threshold_kb": 6144,
+    "total_kb": 13000,
+    "verdict": "crece"
+   },
+   "memory": {
+    "max_kb": 104000
+   },
+   "package": "com.ejemplo.app",
+   "samples": [
+    {
+     "at_ms": 1,
+     "cpu_percent": 3,
+     "image": "b.png"
+    }
+   ],
+   "schema": 1,
+   "startup": [
+    {
+     "at_ms": 0,
+     "kind": "frio",
+     "total_ms": 9000
+    }
+   ]
+  }
+ },
+ "before": {
+  "accessibility.json": {
+   "counts": [
+    {
+     "count": 2,
+     "rule": "objetivo_pequeno"
+    },
+    {
+     "count": 2,
+     "rule": "sin_etiqueta"
+    }
+   ],
+   "density_dpi": 320,
+   "font_scale": 1,
+   "limits": [
+    "candidatos_por_revisar",
+    "zona_tactil_ampliada_no_visible",
+    "contraste_estimado_de_la_imagen",
+    "capturas_largas_y_videos_sin_analizar",
+    "sin_lector_de_pantalla"
+   ],
+   "package": "com.ejemplo.app",
+   "schema": 1,
+   "screens": [
+    {
+     "contrast_measured": 0,
+     "contrast_unknown": 0,
+     "controls": 1,
+     "findings": [
+      {
+       "confidence": "media",
+       "measured": 20,
+       "required": 48,
+       "rule": "objetivo_pequeno",
+       "severity": "media",
+       "unit": "dp",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      },
+      {
+       "confidence": "alta",
+       "rule": "sin_etiqueta",
+       "severity": "media",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      }
+     ],
+     "image": "a.png",
+     "nodes": 2,
+     "state": "analizada",
+     "texts": 0,
+     "title": "Inicio",
+     "web_nodes": 0
+    },
+    {
+     "contrast_measured": 0,
+     "contrast_unknown": 0,
+     "controls": 1,
+     "findings": [
+      {
+       "confidence": "media",
+       "measured": 20,
+       "required": 48,
+       "rule": "objetivo_pequeno",
+       "severity": "media",
+       "unit": "dp",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      },
+      {
+       "confidence": "alta",
+       "rule": "sin_etiqueta",
+       "severity": "media",
+       "where": {
+        "bounds": [
+         600,
+         100,
+         640,
+         140
+        ],
+        "class": "android.widget.ImageButton"
+       }
+      }
+     ],
+     "image": "b.png",
+     "nodes": 2,
+     "state": "no_analizada",
+     "texts": 0,
+     "title": "Ajustes",
+     "web_nodes": 0
+    }
+   ]
+  },
+  "environment.json": {
+   "device": {
+    "model": "Uno"
+   },
+   "mode": "explore",
+   "package": "com.ejemplo.app",
+   "scenario": "normal",
+   "schema": 1,
+   "settings": {
+    "night": false
+   }
+  },
+  "errors.json": {
+   "counts": {
+    "error": 2,
+    "fatal": 1,
+    "other": 0,
+    "warning": 0
+   },
+   "events": [
+    {
+     "after": {
+      "causal": false,
+      "gap_ms": 200,
+      "order": 8
+     },
+     "at_ms": 8200,
+     "count": 1,
+     "exception": "java.lang.NullPointerException",
+     "id": "E-3dd093488b",
+     "image": "b.png",
+     "level": "fatal",
+     "message": "Pago",
+     "process": "app",
+     "tag": "AndroidRuntime",
+     "type": "crash"
+    }
+   ],
+   "not_listed": 0,
+   "package": "com.ejemplo.app",
+   "schema": 1,
+   "sources": [
+    {
+     "available": true,
+     "source": "logcat"
+    }
+   ]
+  },
+  "issues.json": {
+   "by_severity": {
+    "alta": 1,
+    "baja": 0,
+    "info": 2,
+    "media": 8
+   },
+   "coverage": [
+    {
+     "area": "visual",
+     "count": 2,
+     "state": "medido"
+    },
+    {
+     "area": "interaccion",
+     "count": 9,
+     "state": "parcial"
+    },
+    {
+     "area": "rendimiento",
+     "count": 1,
+     "state": "medido"
+    },
+    {
+     "area": "estabilidad",
+     "count": 1,
+     "state": "medido"
+    }
+   ],
+   "issues": [
+    {
+     "area": "estabilidad",
+     "at_ms": 8200,
+     "confidence": "alta",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "interactions.json",
+       "kind": "datos",
+       "ref": "8"
+      },
+      {
+       "file": "errors.json",
+       "kind": "datos",
+       "ref": "E-3dd093488b"
+      }
+     ],
+     "expected": "The app neither closes nor freezes.",
+     "id": "I-f86ccd2584",
+     "image": "b.png",
+     "interaction": 8,
+     "limits": "It is linked to the last action by time; that does not prove it was the cause.",
+     "observed": "java.lang.NullPointerException: Pago. It happened 200 ms after action 8",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 3000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 3,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 4000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 4,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 5000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 5,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 6000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 6,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 7000,
+        "control": "Preferencias",
+        "image": "a.png",
+        "order": 7,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 8000,
+        "control": "Guardar",
+        "image": "b.png",
+        "order": 8,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 1
+     },
+     "rule": "crash",
+     "screen": "Ajustes",
+     "severity": "alta",
+     "status": "comprobado",
+     "title": "The app crashed"
+    },
+    {
+     "area": "accesibilidad",
+     "confidence": "alta",
+     "count": 1,
+     "evidence": [
+      {
+       "bounds": [
+        600,
+        100,
+        640,
+        140
+       ],
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "file": "accessibility.json",
+       "kind": "datos"
+      }
+     ],
+     "expected": "A name that says what it is for.",
+     "id": "I-23745a2c15",
+     "image": "a.png",
+     "observed": "An unnamed control: it has no text or description for a screen reader",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "rule": "sin_etiqueta",
+     "screen": "Inicio",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Control without a name",
+     "where": {
+      "bounds": [
+       600,
+       100,
+       640,
+       140
+      ],
+      "class": "android.widget.ImageButton"
+     }
+    },
+    {
+     "area": "accesibilidad",
+     "confidence": "alta",
+     "count": 1,
+     "evidence": [
+      {
+       "bounds": [
+        600,
+        100,
+        640,
+        140
+       ],
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "accessibility.json",
+       "kind": "datos"
+      }
+     ],
+     "expected": "A name that says what it is for.",
+     "id": "I-df268cbb32",
+     "image": "b.png",
+     "observed": "An unnamed control: it has no text or description for a screen reader",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 1
+     },
+     "rule": "sin_etiqueta",
+     "screen": "Ajustes",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Control without a name",
+     "where": {
+      "bounds": [
+       600,
+       100,
+       640,
+       140
+      ],
+      "class": "android.widget.ImageButton"
+     }
+    },
+    {
+     "area": "rendimiento",
+     "at_ms": 0,
+     "confidence": "alta",
+     "count": 1,
+     "evidence": [
+      {
+       "file": "performance.json",
+       "kind": "datos",
+       "ref": "startup"
+      }
+     ],
+     "expected": "Under 5.0 s (Android vitals threshold).",
+     "id": "I-66af8b8935",
+     "measured": 6200,
+     "observed": "It took 6.2 s to show the first screen",
+     "required": 5000,
+     "rule": "arranque_lento",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Slow start",
+     "unit": "ms"
+    },
+    {
+     "area": "accesibilidad",
+     "confidence": "media",
+     "count": 1,
+     "evidence": [
+      {
+       "bounds": [
+        600,
+        100,
+        640,
+        140
+       ],
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "file": "accessibility.json",
+       "kind": "datos"
+      }
+     ],
+     "expected": "At least 48 dp per side (Android guideline).",
+     "id": "I-7f6a3761f5",
+     "image": "a.png",
+     "limits": "The app may enlarge the touch area without it being visible from outside.",
+     "measured": 20,
+     "observed": "An unnamed control: it measures 20 dp on its short side",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "required": 48,
+     "rule": "objetivo_pequeno",
+     "screen": "Inicio",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Control hard to press because of its size",
+     "unit": "dp",
+     "where": {
+      "bounds": [
+       600,
+       100,
+       640,
+       140
+      ],
+      "class": "android.widget.ImageButton"
+     }
+    },
+    {
+     "area": "interaccion",
+     "at_ms": 8000,
+     "confidence": "media",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "interactions.json",
+       "kind": "datos",
+       "ref": "8"
+      },
+      {
+       "file": "navigation.json",
+       "kind": "datos"
+      }
+     ],
+     "expected": "Something visible after pressing it.",
+     "id": "I-fc77c65f70",
+     "image": "b.png",
+     "interaction": 8,
+     "limits": "It may act without showing it (sound, saving, sending).",
+     "observed": "«Guardar»: no change was seen in 2 of 2 taps",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 3000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 3,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 4000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 4,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 5000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 5,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 6000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 6,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 7000,
+        "control": "Preferencias",
+        "image": "a.png",
+        "order": 7,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 8000,
+        "control": "Guardar",
+        "image": "b.png",
+        "order": 8,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 1
+     },
+     "rule": "sin_respuesta",
+     "screen": "Ajustes",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Control without a visible response",
+     "where": {
+      "bounds": [
+       40,
+       200,
+       340,
+       300
+      ],
+      "control": "Guardar"
+     }
+    },
+    {
+     "area": "rendimiento",
+     "confidence": "baja",
+     "count": 1,
+     "evidence": [
+      {
+       "file": "performance.json",
+       "kind": "datos",
+       "ref": "growth"
+      }
+     ],
+     "expected": "It stays level when the same run is repeated.",
+     "id": "I-0abdcced4d",
+     "limits": "It is a sign of a leak, not a proof: it may also be a cache. A heap dump of the app settles it.",
+     "measured": 12.6953125,
+     "observed": "It goes up 12.7 MB in 5 rounds",
+     "rule": "memoria_creciente",
+     "severity": "media",
+     "status": "candidato",
+     "title": "Memory grows when the run is repeated",
+     "unit": "mb"
+    },
+    {
+     "area": "interaccion",
+     "at_ms": 1000,
+     "confidence": "media",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "image": "b.png",
+       "kind": "captura"
+      },
+      {
+       "file": "interactions.json",
+       "kind": "datos",
+       "ref": "1"
+      }
+     ],
+     "id": "I-50d626764e",
+     "image": "a.png",
+     "interaction": 1,
+     "limits": "The person or the engine may have done it on purpose.",
+     "observed": "Inicio → Ajustes, 3 times in a row",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "rule": "bucle",
+     "screen": "Inicio",
+     "severity": "info",
+     "status": "candidato",
+     "title": "Going round the same screens",
+     "unplaced": true
+    },
+    {
+     "area": "interaccion",
+     "confidence": "baja",
+     "count": 1,
+     "evidence": [
+      {
+       "image": "a.png",
+       "kind": "captura"
+      },
+      {
+       "file": "navigation.json",
+       "kind": "datos"
+      }
+     ],
+     "id": "I-f0d3c671dd",
+     "image": "a.png",
+     "limits": "It may be a useful shortcut.",
+     "observed": "«Ajustes», «Preferencias» lead to “Ajustes”",
+     "repro": {
+      "file": "route.json",
+      "kind": "ruta",
+      "steps": [
+       {
+        "action": "pulsar",
+        "at_ms": 1000,
+        "control": "Ajustes",
+        "image": "a.png",
+        "order": 1,
+        "origin": "motor"
+       },
+       {
+        "action": "pulsar",
+        "at_ms": 2000,
+        "control": "Inicio",
+        "image": "b.png",
+        "order": 2,
+        "origin": "motor"
+       }
+      ],
+      "until_step": 0
+     },
+     "rule": "camino_redundante",
+     "screen": "Inicio",
+     "severity": "info",
+     "status": "candidato",
+     "title": "Several controls lead to the same place",
+     "unplaced": true
+    }
+   ],
+   "not_listed": 0,
+   "package": "com.ejemplo.app",
+   "schema": 1
+  },
+  "navigation.json": {
+   "coverage": {
+    "complete": false,
+    "pending_actions": 0,
+    "source": "acciones_del_motor"
+   },
+   "edges": [
+    {
+     "action": "pulsar",
+     "control": "Ajustes",
+     "count": 3,
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "orders": [
+      1,
+      3,
+      5
+     ],
+     "outcome": "navegacion",
+     "response_ms_avg": 200,
+     "to": "S-7c99192b9e",
+     "to_image": "b.png"
+    },
+    {
+     "action": "pulsar",
+     "control": "Inicio",
+     "count": 3,
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "orders": [
+      2,
+      4,
+      6
+     ],
+     "outcome": "navegacion",
+     "response_ms_avg": 200,
+     "to": "S-8432ba5b78",
+     "to_image": "a.png"
+    },
+    {
+     "action": "pulsar",
+     "control": "Preferencias",
+     "count": 1,
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "orders": [
+      7
+     ],
+     "outcome": "navegacion",
+     "response_ms_avg": 3500,
+     "to": "S-7c99192b9e",
+     "to_image": "b.png"
+    },
+    {
+     "action": "pulsar",
+     "control": "Guardar",
+     "count": 2,
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "orders": [
+      8,
+      9
+     ],
+     "outcome": "sin_cambio_visible",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png"
+    }
+   ],
+   "loops": [
+    {
+     "image": "a.png",
+     "orders": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "screens": [
+      "S-8432ba5b78",
+      "S-7c99192b9e"
+     ],
+     "times": 3
+    }
+   ],
+   "no_response": [
+    {
+     "bounds": [
+      40,
+      200,
+      340,
+      300
+     ],
+     "control": "Guardar",
+     "image": "b.png",
+     "orders": [
+      8,
+      9
+     ],
+     "responded": 0,
+     "screen": "S-7c99192b9e",
+     "state": "repetido",
+     "times": 2
+    }
+   ],
+   "package": "com.ejemplo.app",
+   "redundant": [
+    {
+     "controls": [
+      "Ajustes",
+      "Preferencias"
+     ],
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "to": "S-7c99192b9e"
+    }
+   ],
+   "schema": 1,
+   "screens": [
+    {
+     "entries": 3,
+     "exit_state": "con_salida",
+     "exits": 4,
+     "height": 1600,
+     "id": "S-8432ba5b78",
+     "image": "a.png",
+     "paths": [],
+     "points": [
+      {
+       "action": "pulsar",
+       "basis": "centro_del_control",
+       "bounds": [
+        0.05,
+        0.12,
+        0.47,
+        0.19
+       ],
+       "count": 4,
+       "exact": false,
+       "no_change": 0,
+       "x": 0.26,
+       "y": 0.15
+      }
+     ],
+     "stay_ms": 1500,
+     "title": "Inicio",
+     "visits": 4,
+     "width": 720
+    },
+    {
+     "entries": 4,
+     "exit_state": "con_salida",
+     "exits": 3,
+     "height": 1600,
+     "id": "S-7c99192b9e",
+     "image": "b.png",
+     "paths": [],
+     "points": [
+      {
+       "action": "pulsar",
+       "basis": "centro_del_control",
+       "bounds": [
+        0.05,
+        0.12,
+        0.47,
+        0.19
+       ],
+       "count": 5,
+       "exact": false,
+       "no_change": 2,
+       "x": 0.26,
+       "y": 0.15
+      }
+     ],
+     "stay_ms": 1500,
+     "title": "Ajustes",
+     "visits": 4,
+     "width": 720
+    }
+   ],
+   "timeline": [
+    {
+     "action": "pulsar",
+     "at_ms": 1000,
+     "control": "Ajustes",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 1,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 1500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 2000,
+     "control": "Inicio",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 2,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-8432ba5b78",
+     "to_image": "a.png",
+     "until_ms": 2500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 3000,
+     "control": "Ajustes",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 3,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 3500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 4000,
+     "control": "Inicio",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 4,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-8432ba5b78",
+     "to_image": "a.png",
+     "until_ms": 4500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 5000,
+     "control": "Ajustes",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 5,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 5500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 6000,
+     "control": "Inicio",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 6,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-8432ba5b78",
+     "to_image": "a.png",
+     "until_ms": 6500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 7000,
+     "control": "Preferencias",
+     "from": "S-8432ba5b78",
+     "image": "a.png",
+     "order": 7,
+     "origin": "motor",
+     "outcome": "navegacion",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 7500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 8000,
+     "control": "Guardar",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 8,
+     "origin": "motor",
+     "outcome": "sin_cambio_visible",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 8500
+    },
+    {
+     "action": "pulsar",
+     "at_ms": 9000,
+     "control": "Guardar",
+     "from": "S-7c99192b9e",
+     "image": "b.png",
+     "order": 9,
+     "origin": "motor",
+     "outcome": "sin_cambio_visible",
+     "to": "S-7c99192b9e",
+     "to_image": "b.png",
+     "until_ms": 9500
+    }
+   ],
+   "transitions": {
+    "animated": 0,
+    "loading": 0,
+    "max_ms": 3500,
+    "measured": 7,
+    "median_ms": 200,
+    "p95_ms": 3500,
+    "unsettled": 0
+   }
+  },
+  "performance.json": {
+   "growth": {
+    "pss_kb_per_round": 4350,
+    "rounds": 5,
+    "threshold_kb": 6144,
+    "total_kb": 13000,
+    "verdict": "crece"
+   },
+   "memory": {
+    "max_kb": 100000
+   },
+   "package": "com.ejemplo.app",
+   "samples": [
+    {
+     "at_ms": 1,
+     "cpu_percent": 3,
+     "image": "b.png"
+    }
+   ],
+   "schema": 1,
+   "startup": [
+    {
+     "at_ms": 0,
+     "kind": "frio",
+     "total_ms": 6200
+    }
+   ]
+  }
+ },
+ "expected": {
+  "counts": {
+   "nueva": 1,
+   "resuelta": 3,
+   "sigue": 5,
+   "sin_comparar": 1,
+   "sin_comprobar": 1
+  },
+  "environment": [
+   {
+    "after": "Dos",
+    "before": "Uno",
+    "field": "model"
+   },
+   {
+    "after": "true",
+    "before": "false",
+    "field": "night"
+   },
+   {
+    "after": "letra_grande",
+    "before": "normal",
+    "field": "scenario"
+   }
+  ],
+  "figures": [
+   {
+    "after": 9000,
+    "before": 6200,
+    "metric": "arranque_frio",
+    "unit": "ms",
+    "verdict": "peor"
+   },
+   {
+    "after": 200,
+    "before": 200,
+    "metric": "respuesta_mediana",
+    "unit": "ms",
+    "verdict": "igual"
+   },
+   {
+    "after": 3500,
+    "before": 3500,
+    "metric": "respuesta_p95",
+    "unit": "ms",
+    "verdict": "igual"
+   },
+   {
+    "after": 104000,
+    "before": 100000,
+    "metric": "memoria_maxima",
+    "unit": "kb",
+    "verdict": "igual"
+   }
+  ],
+  "issues": [
+   {
+    "area": "estabilidad",
+    "id": "I-f86ccd2584",
+    "observed": "java.lang.NullPointerException: Pago. It happened 200 ms after action 8",
+    "rule": "crash",
+    "screen": "Ajustes",
+    "severity": "alta",
+    "state": "sigue",
+    "title": "The app crashed"
+   },
+   {
+    "area": "accesibilidad",
+    "id": "I-23745a2c15",
+    "observed": "An unnamed control: it has no text or description for a screen reader",
+    "rule": "sin_etiqueta",
+    "screen": "Inicio",
+    "severity": "media",
+    "state": "sigue",
+    "title": "Control without a name"
+   },
+   {
+    "area": "accesibilidad",
+    "id": "I-5c4b66785d",
+    "observed": "An unnamed control: it measures 20 dp on its short side",
+    "rule": "objetivo_pequeno",
+    "screen": "Ajustes",
+    "severity": "media",
+    "state": "sin_comparar",
+    "title": "Control hard to press because of its size"
+   },
+   {
+    "area": "rendimiento",
+    "id": "I-dab681f77d",
+    "observed": "«Preferencias»: 3.5 s until the first change seen",
+    "rule": "respuesta_lenta",
+    "screen": "Inicio",
+    "severity": "media",
+    "state": "nueva",
+    "title": "Slow response"
+   },
+   {
+    "area": "rendimiento",
+    "id": "I-0abdcced4d",
+    "observed": "It goes up 12.7 MB in 5 rounds",
+    "rule": "memoria_creciente",
+    "screen": "",
+    "severity": "media",
+    "state": "sigue",
+    "title": "Memory grows when the run is repeated"
+   },
+   {
+    "area": "interaccion",
+    "id": "I-50d626764e",
+    "observed": "Inicio → Ajustes, 3 times in a row",
+    "rule": "bucle",
+    "screen": "Inicio",
+    "severity": "info",
+    "state": "sigue",
+    "title": "Going round the same screens"
+   },
+   {
+    "area": "interaccion",
+    "id": "I-f0d3c671dd",
+    "observed": "«Ajustes», «Preferencias» lead to “Ajustes”",
+    "rule": "camino_redundante",
+    "screen": "Inicio",
+    "severity": "info",
+    "state": "sigue",
+    "title": "Several controls lead to the same place"
+   },
+   {
+    "area": "accesibilidad",
+    "id": "I-df268cbb32",
+    "observed": "An unnamed control: it has no text or description for a screen reader",
+    "rule": "sin_etiqueta",
+    "screen": "Ajustes",
+    "severity": "media",
+    "state": "resuelta",
+    "title": "Control without a name"
+   },
+   {
+    "area": "rendimiento",
+    "id": "I-66af8b8935",
+    "observed": "It took 6.2 s to show the first screen",
+    "rule": "arranque_lento",
+    "screen": "",
+    "severity": "media",
+    "state": "resuelta",
+    "title": "Slow start"
+   },
+   {
+    "area": "accesibilidad",
+    "id": "I-7f6a3761f5",
+    "observed": "An unnamed control: it measures 20 dp on its short side",
+    "rule": "objetivo_pequeno",
+    "screen": "Inicio",
+    "severity": "media",
+    "state": "sin_comprobar",
+    "title": "Control hard to press because of its size"
+   },
+   {
+    "area": "interaccion",
+    "id": "I-fc77c65f70",
+    "observed": "«Guardar»: no change was seen in 2 of 2 taps",
+    "rule": "sin_respuesta",
+    "screen": "Ajustes",
+    "severity": "media",
+    "state": "resuelta",
+    "title": "Control without a visible response"
+   }
+  ],
+  "regressions": {
+   "issues": 1,
+   "performance": 1
+  },
+  "same_conditions": false,
+  "schema": 1
+ }
+}

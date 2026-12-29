@@ -27,15 +27,20 @@ final class ExplorerUi {
     interface Events {
         void navigate(String page); void choose(String pkg); void limit(int count); void connect();
         void start(boolean manual); void repeat(); void stop(); void gallery(); void retrieve();
-        void export(boolean before); void save(); void resume(); void history(); void compare(); void wipe();
+        void export(boolean before); void save(); void resume(); void history(); void compare(); void wipe(); void floating();
         SessionStore.Session session(File file);
+        /** A full audit: {@code scope} is observe, explore or replay; {@code count} the maximum of captures of an automatic one, or how many times a repeated one goes round. */
+        void audit(String scope,int count); void seeAudit(boolean compare);
+        /** What could be measured, and what not with the reason; answers on the main thread, null when the engine is not there. */
+        void capabilities(String scope,java.util.function.Consumer<String[]> then);
     }
 
     /** Everything the screen shows; the activity owns it and draws again when it changes. */
     static final class State {
-        String page="explore", pkg="", resumeInfo="", mode="", message="";
-        int limit=12, scroll;
-        boolean active;
+        String page="explore", pkg="", target="", resumeInfo="", mode="", message="";
+        int limit=CaptureLimit.INITIAL, scroll;
+        /** Whether Android lets the capture button float, and whether the person chose to go without it. */
+        boolean active, floating, declined, audit, analyzing;
         Link link=Link.OPEN;
         File archive, reference;
     }
@@ -49,7 +54,7 @@ final class ExplorerUi {
     private static File previewFile;
     private static Locale previewLanguage;
     private static Preview preview;
-    private static final class Preview { String title="", detail="", reason=""; final List<Bitmap> thumbs=new ArrayList<>(); }
+    private static final class Preview { String title="", detail="", reason=""; boolean audit; final List<Bitmap> thumbs=new ArrayList<>(); }
 
     ExplorerUi(Activity a,State s,Events events){this.a=a;this.s=s;this.events=events;}
 
@@ -70,10 +75,10 @@ final class ExplorerUi {
     private static Typeface medium(){return GalleryView.medium();}
     private Button button(LinearLayout p,String label,boolean primary,Runnable run){
         Button b=new Button(a);b.setText(label);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(medium());b.setStateListAnimator(null);
-        b.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{}},new int[]{MUTED,primary?BG:Color.WHITE}));
-        b.setBackground(touchable(primary?ACCENT:SURFACE,18));b.setPadding(dp(16),dp(10),dp(16),dp(10));b.setMinimumHeight(dp(56));
+        paint(b,primary);b.setPadding(dp(16),dp(10),dp(16),dp(10));b.setMinimumHeight(dp(56));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(10);p.addView(b,lp);b.setOnClickListener(v->{press(v);run.run();});return b;
     }
+    private void paint(Button b,boolean primary){b.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{}},new int[]{MUTED,primary?BG:Color.WHITE}));b.setBackground(touchable(primary?ACCENT:SURFACE,18));}
     private void disable(Button b,boolean primary){b.setEnabled(false);if(primary)b.setBackground(shape(SURFACE,18));}
     private LinearLayout card(LinearLayout p){LinearLayout c=new LinearLayout(a);c.setOrientation(LinearLayout.VERTICAL);c.setPadding(dp(20),dp(16),dp(20),dp(16));c.setBackground(shape(SURFACE,24));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(16);p.addView(c,lp);return c;}
     private String name(String p){return GalleryView.appName(a,p);}
@@ -94,7 +99,7 @@ final class ExplorerUi {
         gap(root,18);
         TextView heading=title(root,str(s.page.equals("explore")?R.string.title_explore:s.page.equals("results")?R.string.title_results:R.string.title_compare),30);heading.setAccessibilityHeading(true);
         status=text(root,s.message,14,ACCENT);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);setStatus(s.message);
-        if(s.active){button(root,str(R.string.stop_and_save),false,events::stop);gap(root,10);}
+        if(s.active){button(root,str(s.analyzing?R.string.audit_hurry:R.string.stop_and_save),false,events::stop);gap(root,10);}
         if(s.page.equals("explore"))explore(root);else if(s.page.equals("results"))results(root);else compare(root);
         LinearLayout nav=new LinearLayout(a);nav.setPadding(dp(12),dp(8),dp(12),dp(8));frame.addView(nav);
         String[] keys={"explore","results","compare"};int[] labels={R.string.tab_explore,R.string.tab_results,R.string.tab_compare};
@@ -114,25 +119,85 @@ final class ExplorerUi {
         Button choose=button(app,s.pkg.isEmpty()?str(R.string.choose_app):name(s.pkg),false,this::chooseApp);
         choose.setBackground(touchable(GalleryView.RAISED,18));choose.setEnabled(!s.active);
         choose.setContentDescription(str(R.string.choose_app_state,s.pkg.isEmpty()?str(R.string.none_chosen):name(s.pkg)));
-        gap(root,18);text(root,str(R.string.capture_limit),15,Color.WHITE);
-        limits(root);
-        gap(root,8);
-        if(s.active){text(root,"observe".equals(s.mode)?str(R.string.active_observe,name(s.pkg)):str(R.string.active_auto),16,MUTED);return;}
+        gap(root,18);
+        if(s.active&&s.analyzing){text(root,str(R.string.audit_analyzing),16,MUTED);return;}
+        if(s.active){text(root,"observe".equals(s.mode)?str(s.floating?R.string.active_observe:R.string.active_observe_notification,name(s.pkg)):str(R.string.active_auto),16,MUTED);if(s.audit)text(root,str(R.string.audit_active,name(s.target.isEmpty()?s.pkg:s.target)),14,MUTED);return;}
         if(s.link!=Link.READY){connection(root);return;}
         button(root,str(R.string.observe_only),true,()->{if(s.pkg.isEmpty())chooseApp();else events.start(true);});
-        text(root,str(R.string.observe_hint),14,MUTED);
-        button(root,str(R.string.auto_run),false,()->{if(s.pkg.isEmpty())chooseApp();else events.start(false);});
-        if(s.resumeInfo.contains("|"))button(root,str(R.string.resume_run,name(s.resumeInfo.split("\\|",2)[0])),false,events::resume);
-    }
-    private void limits(LinearLayout root){
-        RadioGroup levels=new RadioGroup(a);levels.setOrientation(LinearLayout.HORIZONTAL);levels.setBackground(shape(SURFACE,18));levels.setPadding(dp(4),dp(4),dp(4),dp(4));
-        LinearLayout.LayoutParams group=new LinearLayout.LayoutParams(-1,-2);group.topMargin=dp(4);root.addView(levels,group);
-        for(int count:new int[]{6,12,20}){
-            boolean on=s.limit==count;
-            RadioButton option=new RadioButton(a);option.setText(String.valueOf(count));option.setTextSize(15);option.setTypeface(medium());option.setGravity(Gravity.CENTER);option.setButtonDrawable(null);
-            option.setTextColor(on?BG:MUTED);option.setBackground(touchable(on?ACCENT:SURFACE,14));option.setChecked(on);option.setEnabled(!s.active);option.setContentDescription(captures(count));option.setMinimumHeight(dp(48));
-            levels.addView(option,new RadioGroup.LayoutParams(0,-2,1));option.setOnClickListener(v->{if(s.active||on)return;tick(v);events.limit(count);});
+        text(root,str(s.declined?R.string.observe_hint_notification:R.string.observe_hint),14,MUTED);
+        button(root,str(R.string.auto_run),false,()->{if(s.pkg.isEmpty())chooseApp();else askLimit(str(R.string.auto_run),R.string.start_run,s.limit,0,n->{events.limit(n);events.start(false);});});
+        button(root,str(R.string.audit_title),false,()->{if(s.pkg.isEmpty())chooseApp();else askAudit();});
+        text(root,str(R.string.audit_hint),14,MUTED);
+        String[] left=s.resumeInfo.split("\\|");
+        if(left.length>1){
+            String title=str(R.string.resume_run,name(left[0]));int kept=left.length>2?number(left[2]):0,most=left.length>3?number(left[3]):0;
+            button(root,title,false,()->askLimit(title,R.string.resume_action,most>kept?most:kept+Math.max(1,s.limit),kept,n->{events.limit(n);events.resume();}));
         }
+    }
+    private static int number(String text){try{return Math.max(0,Integer.parseInt(text));}catch(NumberFormatException e){return 0;}}
+    /** The maximum of an automatic run, written by hand: whatever is not valid is said, never corrected. {@code kept}: captures a resumed session already has. */
+    private void askLimit(String title,int action,int initial,int kept,java.util.function.IntConsumer go){
+        LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(24),dp(12),dp(24),0);
+        text(box,kept>0?str(R.string.limit_label_resume,kept):str(R.string.limit_label),15,Color.WHITE);
+        EditText field=field(initial);
+        field.setContentDescription(str(R.string.limit_label));
+        LinearLayout.LayoutParams wide=new LinearLayout.LayoutParams(-1,-2);wide.topMargin=dp(8);box.addView(field,wide);
+        TextView wrong=text(box,"",14,GalleryView.ERROR);wrong.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        text(box,str(R.string.limit_hint),13,MUTED);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(title).setView(box).setPositiveButton(action,null).setNegativeButton(R.string.cancel,null).create();
+        Runnable check=()->{String why=CaptureLimit.problem(field.getText().toString(),kept);wrong.setText(why);wrong.setVisibility(why.isEmpty()?View.GONE:View.VISIBLE);};
+        Runnable accept=()->{check.run();if(wrong.getVisibility()==View.VISIBLE)return;int n=CaptureLimit.value(field.getText().toString());dialog.dismiss();go.accept(n);};
+        field.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence c,int x,int y,int z){}public void onTextChanged(CharSequence c,int x,int y,int z){}public void afterTextChanged(android.text.Editable e){check.run();}});
+        field.setOnEditorActionListener((v,id,e)->{accept.run();return true;});
+        dialog.setOnShowListener(d->{check.run();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->accept.run());field.requestFocus();});
+        Window w=dialog.getWindow();if(w!=null)w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.show();
+    }
+    /** What to audit and how: the scope, the only number that scope needs, and what this phone will be able to measure. */
+    private void askAudit(){
+        LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(24),dp(8),dp(24),dp(8));ScrollView all=new ScrollView(a);all.addView(box);
+        text(box,str(R.string.audit_scope_question,name(s.pkg)),15,Color.WHITE);
+        String[] scopes=s.reference==null?new String[]{"observe","explore"}:new String[]{"observe","explore","replay"};
+        int[] names={R.string.audit_scope_hand,R.string.audit_scope_auto,R.string.audit_scope_repeat},bodies={R.string.audit_scope_hand_body,R.string.audit_scope_auto_body,R.string.audit_scope_repeat_body};
+        RadioGroup group=new RadioGroup(a);box.addView(group);
+        for(int i=0;i<scopes.length;i++){
+            RadioButton b=new RadioButton(a);b.setId(View.generateViewId());b.setTextSize(16);b.setTextColor(Color.WHITE);b.setButtonTintList(ColorStateList.valueOf(ACCENT));b.setMinimumHeight(dp(56));b.setPadding(dp(8),dp(8),0,dp(8));
+            android.text.SpannableString words=new android.text.SpannableString(str(names[i])+"\n"+str(bodies[i]));int from=str(names[i]).length();
+            words.setSpan(new android.text.style.ForegroundColorSpan(MUTED),from,words.length(),0);words.setSpan(new android.text.style.RelativeSizeSpan(.82f),from,words.length(),0);b.setText(words);group.addView(b,new RadioGroup.LayoutParams(-1,-2));
+        }
+        TextView label=text(box,"",15,Color.WHITE);EditText field=field(1);LinearLayout.LayoutParams wide=new LinearLayout.LayoutParams(-1,-2);wide.topMargin=dp(4);box.addView(field,wide);
+        TextView wrong=text(box,"",14,GalleryView.ERROR);wrong.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);TextView hint=text(box,"",13,MUTED);
+        TextView able=text(box,str(R.string.audit_checking),13,MUTED);able.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(R.string.audit_title).setView(all).setPositiveButton(R.string.audit_start,null).setNegativeButton(R.string.cancel,null).create();
+        String[] scope={"observe"};int[] kept={s.limit,1};
+        Runnable check=()->{String t=field.getText().toString(),why=scope[0].equals("observe")?"":scope[0].equals("explore")?CaptureLimit.problem(t):AuditLook.rounds(t);wrong.setText(why);wrong.setVisibility(why.isEmpty()?View.GONE:View.VISIBLE);};
+        Runnable accept=()->{check.run();if(wrong.getVisibility()==View.VISIBLE)return;int n=scope[0].equals("observe")?0:Integer.parseInt(field.getText().toString().trim());dialog.dismiss();events.audit(scope[0],n);};
+        java.util.function.IntConsumer pick=i->{
+            // What was typed for one scope is still there after looking at another.
+            if(CaptureLimit.problem(field.getText().toString()).isEmpty()&&!scope[0].equals("observe"))kept[scope[0].equals("explore")?0:1]=CaptureLimit.value(field.getText().toString());
+            scope[0]=scopes[i];boolean auto=scope[0].equals("explore"),number=!scope[0].equals("observe");
+            for(View v:new View[]{label,field,hint})v.setVisibility(number?View.VISIBLE:View.GONE);
+            if(number){label.setText(auto?R.string.limit_label:R.string.audit_rounds);field.setContentDescription(label.getText());hint.setText(auto?R.string.limit_hint:R.string.audit_rounds_hint);field.setText(String.valueOf(kept[auto?0:1]));}
+            check.run();able.setText(R.string.audit_checking);
+            final String asked=scope[0];
+            events.capabilities(asked,found->{
+                if(!dialog.isShowing()||!asked.equals(scope[0]))return;
+                String said=found==null||found[0].isEmpty()?"":str(R.string.audit_can,found[0]);
+                if(found!=null&&!found[1].isEmpty())said+=(said.isEmpty()?"":"\n\n")+str(R.string.audit_cannot,found[1]);
+                able.setText(said);able.setVisibility(said.isEmpty()?View.GONE:View.VISIBLE);
+            });
+        };
+        field.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence c,int x,int y,int z){}public void onTextChanged(CharSequence c,int x,int y,int z){}public void afterTextChanged(android.text.Editable e){check.run();}});
+        field.setOnEditorActionListener((v,id,e)->{accept.run();return true;});
+        group.check(group.getChildAt(0).getId());group.setOnCheckedChangeListener((g,id)->{tick(g);pick.accept(g.indexOfChild(g.findViewById(id)));});
+        dialog.setOnShowListener(d->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->accept.run());pick.accept(0);});
+        Window w=dialog.getWindow();if(w!=null)w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.show();
+    }
+    /** A field for a whole number, typed on the numeric keyboard. */
+    private EditText field(int initial){
+        EditText field=new EditText(a);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);field.setSingleLine(true);field.setText(String.valueOf(initial));field.setSelectAllOnFocus(true);field.setTextSize(20);
+        field.setTextColor(Color.WHITE);field.setBackground(shape(GalleryView.RAISED,16));field.setPadding(dp(16),dp(12),dp(16),dp(12));field.setMinHeight(dp(56));field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);return field;
     }
     /** First steps with Shizuku, one at a time: install, start, allow, connect. */
     private void connection(LinearLayout root){
@@ -195,20 +260,25 @@ final class ExplorerUi {
             return;
         }
         LinearLayout result=card(root);TextView summary=title(result,str(R.string.session_saved),21);TextView detail=text(result,"",14,MUTED);LinearLayout previews=new LinearLayout(a);result.addView(previews);
+        // The audit comes first when there is one; whether there is comes with the preview.
+        LinearLayout actions=new LinearLayout(a);actions.setOrientation(LinearLayout.VERTICAL);
+        Button audit=button(actions,str(R.string.audit_see),true,()->events.seeAudit(false)),see=button(actions,str(R.string.see_captures),true,events::gallery);
+        java.util.function.Consumer<Preview> shown=p->{fill(p,summary,detail,previews);audit.setVisibility(p.audit?View.VISIBLE:View.GONE);paint(see,!p.audit);};
+        audit.setVisibility(View.GONE);
         final File file=s.archive;
-        if(file.equals(previewFile)&&preview!=null&&Locale.getDefault().equals(previewLanguage))fill(preview,summary,detail,previews);
+        if(file.equals(previewFile)&&preview!=null&&Locale.getDefault().equals(previewLanguage))shown.accept(preview);
         else new Thread(()->{
             Preview p=new Preview();
             try(ZipFile zip=new ZipFile(file)){
                 JSONObject report=GalleryView.readAgent(zip);JSONArray screens=report.getJSONArray("states");
-                p.title=name(report.getString("package"));
+                p.audit=zip.getEntry(AuditFiles.ISSUES)!=null;p.title=name(report.getString("package"));
                 String version=report.optString("app_version"),state=report.optString("status"),reason=AuditReport.shownReason("",report.optString("stop_reason",state.equals("error")?report.optString("error",state):""));
                 p.detail=captures(screens.length())+" · "+mode(ArchiveValidator.modeOf(report))+(version.isEmpty()?"":" · v"+version);p.reason=capital(reason);
-                for(int i=0;i<Math.min(3,screens.length());i++){Bitmap b=GalleryView.decode(zip,screens.getJSONObject(i).getString("image"),dp(190));if(b!=null)p.thumbs.add(b);}
-                a.runOnUiThread(()->{if(a.isDestroyed())return;previewFile=file;previewLanguage=Locale.getDefault();preview=p;fill(p,summary,detail,previews);});
+                for(int i=0;i<Math.min(3,screens.length());i++){Bitmap b=GalleryView.thumb(zip,screens.getJSONObject(i).getString("image"),dp(190));if(b!=null)p.thumbs.add(b);}
+                a.runOnUiThread(()->{if(a.isDestroyed())return;previewFile=file;previewLanguage=Locale.getDefault();preview=p;shown.accept(p);});
             }catch(Exception e){a.runOnUiThread(()->summary.setText(R.string.session_unreadable));}
         },"session-preview").start();
-        button(root,str(R.string.see_captures),true,events::gallery);
+        root.addView(actions);
         button(root,str(R.string.review_export),false,()->events.export(false));
         if(!s.archive.equals(s.reference))button(root,str(R.string.use_as_reference),false,events::save);
         button(root,str(R.string.saved_sessions),false,events::history);
@@ -254,10 +324,15 @@ final class ExplorerUi {
         gap(root,6);
         Button compare=button(root,str(R.string.see_before_after),true,events::compare);if(!ready)disable(compare,true);
         if(!ready)text(root,str(R.string.compare_needs_after),14,MUTED);
+        else{
+            Button audits=button(root,str(R.string.audit_compare),false,()->events.seeAudit(true));audits.setVisibility(View.GONE);final File one=s.reference,two=s.archive;
+            new Thread(()->{if(audited(one)&&audited(two))a.runOnUiThread(()->{if(!a.isDestroyed())audits.setVisibility(View.VISIBLE);});},"audits").start();
+        }
         button(root,str(R.string.choose_after),false,events::history);
         if(!s.active&&s.link==Link.READY)button(root,str(R.string.repeat_run),false,events::repeat);
         button(root,str(R.string.review_export_reference),false,()->events.export(true));
     }
+    private static boolean audited(File f){try(ZipFile z=new ZipFile(f)){return z.getEntry(AuditFiles.ISSUES)!=null;}catch(IOException e){return false;}}
     private void side(LinearLayout root,int label,File file){
         LinearLayout c=card(root);text(c,str(label),11,ACCENT).setLetterSpacing(.12f);TextView title=title(c,"…",18);TextView detail=text(c," \n ",13,MUTED);
         new Thread(()->{SessionStore.Session x=events.session(file);a.runOnUiThread(()->{if(a.isDestroyed())return;if(x==null){title.setText(R.string.session_unreadable);detail.setVisibility(View.GONE);return;}title.setText(name(x.pkg));detail.setText(describe(x)+(x.version.isEmpty()?"":" · v"+x.version));});},"session-info").start();
@@ -267,6 +342,7 @@ final class ExplorerUi {
     private void menu(View anchor){
         PopupMenu popup=new PopupMenu(a,anchor);Menu m=popup.getMenu();
         if(s.link==Link.READY&&!s.active)m.add(R.string.retrieve_last).setOnMenuItemClickListener(i->{events.retrieve();return true;});
+        if(!s.active&&!s.floating)m.add(R.string.enable_floating).setOnMenuItemClickListener(i->{events.floating();return true;});
         if(!s.active)m.add(R.string.delete_all).setOnMenuItemClickListener(i->{
             new AlertDialog.Builder(a).setTitle(R.string.delete_all_title).setMessage(R.string.delete_all_body).setPositiveButton(R.string.delete_all_action,(d,w)->events.wipe()).setNegativeButton(R.string.cancel,null).show();return true;});
         m.add(R.string.privacy).setOnMenuItemClickListener(i->{browse(R.string.privacy_url);return true;});

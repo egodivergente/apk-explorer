@@ -2,6 +2,34 @@
 
 Versiones de la app Android. La herramienta de PC y el plugin para agentes se publican con el código.
 
+## Sin publicar
+
+- **Auditoría completa**, un botón nuevo en Explorar. Recorre la app sola, contigo al mando o repitiendo una ruta, y saca una lista de incidencias por severidad y pantalla. Qué mide y qué no, en [AUDITS.md](AUDITS.md).
+  - Cada incidencia trae sus pasos, la captura, lo que se esperaba, lo que se vio y cuánta seguridad hay. Se puede repetir, comparar con otra auditoría y exportar.
+  - Encima de la captura se ven los límites de los controles y las incidencias, y se simulan tres tipos de daltonismo y la visión en gris, sin tocar la imagen original. Los vídeos se ven a cámara lenta.
+  - Mapa de pantallas, zonas pulsadas y cronología. Un punto exacto solo se enseña cuando se conoce; si no, se marca el centro del control.
+  - Respuesta de cada acción, arranque, CPU, memoria, fotogramas, cierres, bloqueos y errores de la app. Solo mide mientras dura y no cambia ajustes del móvil.
+  - Si la detienes, se guarda y se analiza lo que haya.
+- Los agentes también auditan: `start_audit`, `get_audit` y `compare_audits` en el [servidor MCP](MCP.md#auditoría-completa).
+- `pc/audit.py`, para el ordenador: repite una auditoría, dice si una incidencia está arreglada, busca su sitio en el código, prueba la app con otra letra, tema, red o idioma en un emulador o móvil de pruebas, y prepara la misma auditoría en móviles de AWS Device Farm. No envía nada a AWS sin confirmarlo.
+- El ZIP con datos técnicos trae `issues.json`, `performance.json`, `navigation.json`, `errors.json`, `accessibility.json` y `environment.json`. Los ZIP anteriores se siguen leyendo.
+- **Capturar mientras navego** tiene un botón flotante. Arrástralo si estorba; lleva la cuenta de capturas, no sale en las imágenes y desaparece al acabar la sesión.
+  - **Un toque** guarda la pantalla, siempre, aunque sea igual que la anterior. Antes una pantalla repetida se descartaba.
+  - **Dos toques** hacen una captura larga: APK Explorer desplaza el contenido hacia abajo desde donde estás y lo une en una sola imagen. Se para al final, cuando no puede unir un tramo con seguridad o cuando vuelves a tocar, y guarda hasta donde llegó.
+  - **Tres toques** graban un vídeo MP4 sin sonido de la app. Android te pide elegirla cada vez. Un toque lo detiene y lo guarda; la sesión sigue.
+  - **Mantenerlo pulsado** abre el menú: «Finalizar y guardar» u «Ocultar botón», que lo quita sin cerrar la sesión. Para recuperarlo, usa la notificación.
+- Las capturas largas y los vídeos salen en la galería y en la exportación. Los vídeos vienen sin marcar: míralos antes de incluirlos.
+- El ZIP con datos técnicos trae un registro de lo que se pulsó y qué pasó después, en `interactions.json` y resumido en `REPORT.md`. Lo llevan el recorrido automático y las sesiones manuales, sin tener que capturar antes y después.
+  - Distingue si cambia de pantalla, se abre un panel, cambia la selección o el contenido, se desplaza, sale un error o no se ve ningún cambio. Cuando no se puede saber, lo dice y da el motivo.
+  - En una sesión manual solo constan los toques que la app comunica a Android; hay apps que no comunican ninguno. No hace falta activar nada en Accesibilidad.
+  - No guarda lo que escribes ni sale en la exportación sin datos técnicos. De las pantallas que dejas fuera no se dice nada.
+- El botón necesita el permiso «Mostrar sobre otras aplicaciones»; sin él, la notificación sirve para capturar y terminar, como antes, pero no hay captura larga ni vídeo.
+- **Límites según el modo.** Al capturar tú, con el botón o la notificación, no hay máximo: imágenes, capturas largas y vídeos se suman hasta que pulsas «Finalizar y guardar». En el recorrido automático escribes el máximo que quieras (8, 15, 125…) en lugar de elegir entre 6, 12 y 20, y se respeta también al reanudar y desde MCP. Si falta espacio en el móvil, se avisa y se conserva lo guardado.
+- Con el botón flotante, la app elegida se abre sola al empezar.
+- Al terminar una captura manual ya no queda la notificación, y cerrar APK Explorer desde recientes también la termina y guarda.
+- El recorrido automático ya no corta las letras de las apps hechas con React Native: la pantalla virtual usa la densidad del móvil. Las capturas siguen midiendo 720×1600.
+- `explorer.py --virtual` usa también la densidad del móvil si no indicas `--virtual-size`; ahí las capturas salen al tamaño real de esa pantalla, por ejemplo 1264×2800 a 560 ppp.
+
 ## Plugin para agentes 1.0.0
 
 - Un plugin para Claude Code, Codex y Antigravity CLI con el servidor y una guía de auditoría visual. Funciona con APK Explorer 1.1.0, desde el ordenador o desde Termux. Cómo instalarlo, en [MCP.md](MCP.md#instalarlo-como-plugin).

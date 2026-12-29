@@ -134,15 +134,21 @@ class ExploreTests(unittest.TestCase):
                 return archive if args[0] == "exec-out" else ""
 
         with tempfile.TemporaryDirectory() as d:
-            manifest = n.explore(Device(), {"apk": APK, "version_code": 11, "version_name": "1.1.0"}, "com.me.app", 99,
+            manifest = n.explore(Device(), {"apk": APK, "version_code": 11, "version_name": "1.1.0"}, "com.me.app", 125,
                                  Path(d) / "run", log=lambda m: None)
             self.assertEqual(len(manifest["screens"]), 2)
             self.assertTrue((Path(d) / "run/session.zip").is_file())
         run = calls[0][1]
-        self.assertTrue(run.startswith("CLASSPATH='" + APK + "' app_process / com.egodivergente.apkexplorer.Engine com.me.app 40 /data/local/tmp/apk-explorer-pc-"))
+        self.assertTrue(run.startswith("CLASSPATH='" + APK + "' app_process / com.egodivergente.apkexplorer.Engine com.me.app 125 /data/local/tmp/apk-explorer-pc-"))
         remote = run.split()[-1]
         self.assertEqual(calls[1], ("exec-out", "cat " + remote))
         self.assertEqual(calls[2], ("shell", "rm -f " + remote))
+
+    def test_the_maximum_is_taken_as_asked_or_refused(self):
+        self.assertEqual([n.max_captures(v) for v in (1, 8, 15, 40, 5000)], [1, 8, 15, 40, 5000])
+        for bad in (0, -1, 2.5, "7", True, None, 2 ** 31):
+            with self.assertRaises(ValueError):
+                n.max_captures(bad)
 
     def test_no_archive_is_an_error_and_still_cleans_up(self):
         calls = []

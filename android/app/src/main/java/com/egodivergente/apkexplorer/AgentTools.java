@@ -54,6 +54,9 @@ final class AgentTools implements McpServer.Tools {
             case "explore": return start(false, a);
             case "observe": return start(true, a);
             case "replay": return replay(a);
+            case "start_audit": return startAudit(a);
+            case "get_audit": return getAudit(a);
+            case "compare_audits": return compareAudits(a);
             case "capture": return capture(a);
             case "status": return status(a);
             case "stop": return stop(a);
@@ -72,7 +75,7 @@ final class AgentTools implements McpServer.Tools {
         Engine e; Thread w;
         synchronized (lock) { e = current; w = worker; }
         if (e == null || w == null || !w.isAlive()) return;
-        e.stop = true;
+        e.halt();
         try { w.join(waitMs); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }
 
@@ -151,12 +154,24 @@ final class AgentTools implements McpServer.Tools {
     // ---------- sessions ----------
     private Result start(boolean observe, JSONObject a) throws Exception {
         String pkg = AgentPolicy.packageArg(a);
-        int max = AgentPolicy.maxScreens(a);
         checkAllowed(pkg);
-        return launch(observe ? Engine.observe(context, pkg, max) : new Engine(context, pkg, max));
+        return launch(observe ? Engine.observe(context, pkg) : new Engine(context, pkg, AgentPolicy.maxScreens(a)));
     }
 
     private Result replay(JSONObject a) throws Exception {
+        String plan = planOf(a), pkg = planPackage(plan);
+        checkAllowed(pkg);
+        Engine e;
+        try { e = new Engine(context, pkg, plan); }
+        catch (IOException ex) { throw new ToolError(ex.getMessage()); }
+        return launch(e);
+    }
+    private static String planPackage(String plan) throws ToolError {
+        try { return ActionPolicy.parsePlan(plan, null).optString("package"); }
+        catch (IllegalArgumentException e) { throw new ToolError(e.getMessage()); }
+    }
+    /** What to repeat: a finished session of this server or the content of an export. */
+    private String planOf(JSONObject a) throws Exception {
         String plan;
         if (a.has("route")) {
             Object r = a.get("route");
@@ -177,21 +192,37 @@ final class AgentTools implements McpServer.Tools {
             JSONObject parsed = new JSONObject(new String(Files.readAllBytes(route.toPath()), StandardCharsets.UTF_8));
             plan = ActionPolicy.withCaptureSteps(parsed, report.optJSONArray("states")).toString();
         }
-        String pkg;
-        int keeps;
-        try {
-            JSONObject parsed = ActionPolicy.parsePlan(plan, null);
-            pkg = parsed.getString("package");
-            keeps = ActionPolicy.captureSteps(parsed).size();
-        } catch (IllegalArgumentException e) { throw new ToolError(e.getMessage()); }
-        if (keeps > AgentPolicy.MAX_SCREENS)
-            throw new ToolError(Txt.t("Ese recorrido guardaría " + keeps + " capturas, una por paso: el route.json solo no dice qué pantallas guardó la referencia. Pasa el agent.json del ZIP exportado.",
-                    "That run would keep " + keeps + " captures, one per step: route.json alone does not say which screens the reference kept. Pass the agent.json of the exported ZIP instead."));
-        checkAllowed(pkg);
+        return plan;
+    }
+
+    // ---------- audits ----------
+    private Result startAudit(JSONObject a) throws Exception {
+        AuditRequest r = AgentAudit.request(a, AgentAudit.mode(a).equals("replay") ? planOf(a) : "");
+        checkAllowed(r.pkg);
         Engine e;
-        try { e = new Engine(context, pkg, AgentPolicy.MAX_SCREENS, plan); }
+        try { e = Engine.audit(context, r); }
         catch (IOException ex) { throw new ToolError(ex.getMessage()); }
         return launch(e);
+    }
+
+    /** The technical files of a finished audit, checked the same way as those of an archive. */
+    private Map<String, JSONObject> audit(String id) throws Exception {
+        Engine e = live(id);
+        if (e != null && !ended(e)) throw new ToolError(Txt.t("Esa sesión sigue en marcha: espera con status o llama a stop.", "That session is still running: wait with status or call stop."));
+        File folder = readable(id);
+        JSONObject report = AgentSessions.report(folder);
+        Map<String, JSONObject> f = AgentAudit.read(folder, report == null ? null : report.optString("package"));
+        if (!f.containsKey(AuditFiles.ISSUES)) throw new ToolError(Txt.t("Esa sesión no es una auditoría terminada: empieza una con start_audit.", "That session is not a finished audit: start one with start_audit."));
+        return f;
+    }
+    private Result getAudit(JSONObject a) throws Exception {
+        String id = AgentPolicy.sessionArg(a, "session_id");
+        return Result.json(AgentAudit.part(audit(id), a).put("session_id", id));
+    }
+    private Result compareAudits(JSONObject a) throws Exception {
+        String before = AgentPolicy.sessionArg(a, "before"), after = AgentPolicy.sessionArg(a, "after");
+        if (before.equals(after)) throw new ToolError(Txt.t("Son la misma sesión.", "Both are the same session."));
+        return Result.json(AgentAudit.compare(audit(before), audit(after), a.optString("issue_id").trim()).put("before", before).put("after", after));
     }
 
     private Result launch(Engine e) throws Exception {
@@ -288,7 +319,7 @@ final class AgentTools implements McpServer.Tools {
         String id = AgentPolicy.sessionArg(a, "session_id");
         Engine e = live(id);
         if (e == null || ended(e)) throw new ToolError(Txt.t("Esa sesión no está en marcha.", "That session is not running."));
-        e.stop = true;
+        e.halt();
         long until = System.currentTimeMillis() + 15000;
         while (!ended(e) && System.currentTimeMillis() < until) Thread.sleep(200);
         return Result.json(statusOf(e));
@@ -302,7 +333,7 @@ final class AgentTools implements McpServer.Tools {
         String answer = e.requestCapture();
         JSONObject s = e.statusData();
         return Result.json(new JSONObject().put("result", answer).put("captured", answer.startsWith(Txt.t("Capturada ", "Captured ")))
-                .put("refused", Engine.isRefusal(answer)).put("captures", s.optInt("captures")).put("max", s.optInt("max")));
+                .put("refused", Engine.isRefusal(answer)).put("captures", s.optInt("captures")));
     }
 
     private Result delete(JSONObject a) throws Exception {
@@ -379,13 +410,16 @@ final class AgentTools implements McpServer.Tools {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(png, 0, png.length, bounds);
+        BitmapFactory.Options fit = new BitmapFactory.Options();
+        fit.inSampleSize = sample(bounds.outWidth, bounds.outHeight, maxSide);
         String data, mime;
         int w = bounds.outWidth, h = bounds.outHeight;
         if (format.equals("png") && (maxSide == 0 || Math.max(w, h) <= maxSide)) { data = Base64.encodeToString(png, Base64.NO_WRAP); mime = "image/png"; }
         else {
-            Bitmap b = BitmapFactory.decodeByteArray(png, 0, png.length);
+            Bitmap b = BitmapFactory.decodeByteArray(png, 0, png.length, fit);
             if (b == null) throw new ToolError(Txt.t("La captura no se puede leer", "The capture cannot be read"));
             Bitmap out = b;
+            w = b.getWidth(); h = b.getHeight();
             if (maxSide > 0 && Math.max(w, h) > maxSide) {
                 double k = maxSide / (double) Math.max(w, h);
                 out = Bitmap.createScaledBitmap(b, Math.max(1, (int) Math.round(w * k)), Math.max(1, (int) Math.round(h * k)), true);
@@ -401,6 +435,7 @@ final class AgentTools implements McpServer.Tools {
         }
         JSONObject info = new JSONObject(s.toString()).put("session_id", id).put("width", w).put("height", h)
                 .put("captured_size", new JSONArray(new int[]{bounds.outWidth, bounds.outHeight}));
+        if (maxSide == 0 && w < bounds.outWidth) info.put("size_note", Txt.t("Captura larga: va a menor tamaño. El PNG entero está en la exportación.", "Long capture: sent smaller. The whole PNG is in the export."));
         if (tooLarge) info.put("format_note", Txt.t("El PNG pasa de 3,5 MB: va en JPEG. Para PNG, indica max_side.", "The PNG is over 3.5 MB: sent as JPEG. For PNG, give max_side."));
         if (a.optBoolean("include_tree", true)) {
             File xml = AgentSessions.entry(folder, s.optString("xml"));
@@ -412,6 +447,13 @@ final class AgentTools implements McpServer.Tools {
                     "Bounds are in pixels of the original capture. [oculto] = text of a field or password, painted black in the image."));
         }
         return new Result().addImage(data, mime).addText(info.toString());
+    }
+
+    /** Long captures are decoded smaller from the start, so none of them is ever held whole in memory. */
+    static int sample(int w, int h, int maxSide) {
+        int k = 1;
+        while ((long) (w / k) * (h / k) > 12_000_000L || maxSide > 0 && Math.max(w, h) / (k * 2) >= maxSide) k *= 2;
+        return k;
     }
 
     private Result overview(JSONObject a) throws Exception {

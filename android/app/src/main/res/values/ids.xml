@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What the floating button offers to accessibility services besides a tap. -->
+    <item type="id" name="capture_long"/>
+    <item type="id" name="record_video"/>
+</resources>

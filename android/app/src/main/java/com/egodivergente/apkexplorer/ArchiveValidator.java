@@ -9,10 +9,12 @@ import org.json.*;
 
 /** Checks an exported ZIP before the app trusts it. Never extracts anything to disk. */
 public final class ArchiveValidator {
-    static final int MAX_ENTRIES=4000, MAX_NAME=200, MAX_STATES=1000, MAX_ROUTE_STEPS=ActionPolicy.MAX_ROUTE_STEPS;
-    static final long MAX_ENTRY_BYTES=20L*1024*1024, MAX_TOTAL_BYTES=200L*1024*1024, MAX_JSON_BYTES=ActionPolicy.MAX_JSON_BYTES;
+    static final int MAX_ENTRIES=30000, MAX_NAME=200, MAX_STATES=9999, MAX_ROUTE_STEPS=ActionPolicy.MAX_ROUTE_STEPS;
+    static final long MAX_ENTRY_BYTES=40L*1024*1024, MAX_VIDEO_BYTES=48L*1024*1024, MAX_TOTAL_BYTES=2000L*1024*1024, MAX_JSON_BYTES=ActionPolicy.MAX_JSON_BYTES;
+    /** Where versions up to 1.1.0 cut a long run short: their archives are still valid. */
+    static final int LEGACY_ROUTE_STEPS=160;
     static final int AGENT_SCHEMA=2, ROUTE_SCHEMA=1;
-    private static final Pattern NAME=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.(png|xml)|screen-[0-9]{4}\\.(png|xml)|agent\\.json|route\\.json|exploration\\.json|AUDIT\\.md|REPORT\\.md|index\\.html");
+    private static final Pattern NAME=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.(png|xml|mp4)|screen-[0-9]{4,6}\\.(png|xml|mp4)|agent\\.json|route\\.json|interactions\\.json|(performance|navigation|errors|accessibility|environment|issues)\\.json|exploration\\.json|AUDIT\\.md|REPORT\\.md|index\\.html");
     private static final Pattern PACKAGE=Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
     private static final Set<String> STATUSES=new HashSet<>(Arrays.asList("finished_partial","finished_complete","stopped","external_boundary","replay_complete","observed","error"));
     private static final Set<String> KINDS=new HashSet<>(Arrays.asList("back","click","restart","scroll"));
@@ -42,6 +44,7 @@ public final class ArchiveValidator {
         return r;
     }
 
+    private static long limitOf(String name){return name.endsWith(".json")?MAX_JSON_BYTES:name.endsWith(".mp4")?MAX_VIDEO_BYTES:MAX_ENTRY_BYTES;}
     private static void check(File file,JSONObject r,List<String> errors,List<String> warnings)throws JSONException{
         if(file==null||!file.isFile()){errors.add(Txt.t("No se encuentra el ZIP.","The ZIP was not found."));return;}
         if(file.length()>MAX_TOTAL_BYTES){errors.add(Txt.t("El ZIP es demasiado grande.","The ZIP is too large."));return;}
@@ -58,8 +61,8 @@ public final class ArchiveValidator {
                 if(e.isDirectory()){errors.add(Txt.t("Carpeta inesperada en el ZIP: ","Unexpected folder in the ZIP: ")+printable(name));continue;}
                 if(!safeName(name)){errors.add(Txt.t("Ruta no admitida en el ZIP: ","Path not allowed in the ZIP: ")+printable(name));continue;}
                 if(!names.add(name)||!folded.add(name.toLowerCase(Locale.ROOT))){errors.add(Txt.t("Ruta duplicada o ambigua en el ZIP: ","Duplicate or ambiguous path in the ZIP: ")+name);continue;}
-                if(e.getSize()>MAX_ENTRY_BYTES){errors.add(Txt.t("Archivo demasiado grande: ","File too large: ")+name);continue;}
-                long limit=name.endsWith(".json")?MAX_JSON_BYTES:MAX_ENTRY_BYTES;
+                if(e.getSize()>limitOf(name)){errors.add(Txt.t("Archivo demasiado grande: ","File too large: ")+name);continue;}
+                long limit=limitOf(name);
                 ByteArrayOutputStream keep=name.endsWith(".json")&&!name.equals("exploration.json")?new ByteArrayOutputStream():null;
                 CRC32 crc=new CRC32();long n=0;
                 try(InputStream in=zip.getInputStream(e)){
@@ -97,10 +100,11 @@ public final class ArchiveValidator {
         if(states==null||states.length()==0){errors.add(Txt.t("La captura no contiene pantallas.","The capture has no screens."));return;}
         if(states.length()>MAX_STATES){errors.add(Txt.t("Demasiadas pantallas en agent.json.","Too many screens in agent.json."));return;}
         boolean truncated=agent.optBoolean("route_truncated");
-        int stepLimit=truncated?Integer.MAX_VALUE:MAX_ROUTE_STEPS;
+        JSONObject ran=agent.optJSONObject("route");JSONArray ranSteps=ran==null?null:ran.optJSONArray("steps");
+        int stepLimit=truncated?Integer.MAX_VALUE:ranSteps!=null&&ranSteps.length()>0?Math.min(MAX_ROUTE_STEPS,ranSteps.length()):MAX_ROUTE_STEPS;
         Object total=agent.opt("route_total_steps");
         if(total!=null){
-            if(!(total instanceof Integer)||(Integer)total<0||((Integer)total>MAX_ROUTE_STEPS)!=truncated){errors.add(Txt.t("agent.json: total de pasos del recorrido no válido.","agent.json: invalid total of run steps."));return;}
+            if(!(total instanceof Integer)||(Integer)total<0||(truncated?(Integer)total<=LEGACY_ROUTE_STEPS:(Integer)total>stepLimit)){errors.add(Txt.t("agent.json: total de pasos del recorrido no válido.","agent.json: invalid total of run steps."));return;}
             stepLimit=(Integer)total;r.put("route_total_steps",total);
         }
         Set<String> images=new HashSet<>();
@@ -111,10 +115,36 @@ public final class ArchiveValidator {
             if(!image.endsWith(".png")||!names.contains(image)){errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": falta la imagen.",": the image is missing."));continue;}
             if(!images.add(image))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": imagen repetida.",": repeated image."));
             if(!xml.isEmpty()&&(!xml.endsWith(".xml")||!names.contains(xml)))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": falta el XML.",": the XML is missing."));
+            String video=s.optString("video","");
+            if(!video.isEmpty()&&(!video.endsWith(".mp4")||!names.contains(video)))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": falta el vídeo.",": the video is missing."));
             Object step=s.opt("route_step");
             if(step!=null&&!(step instanceof Integer&&(Integer)step>=0&&(Integer)step<=stepLimit))errors.add(Txt.t("Pantalla ","Screen ")+(i+1)+Txt.t(": paso de recorrido no válido.",": invalid run step."));
         }
         r.put("captures",states.length());
+        byte[] logBytes=json.get(InteractionReport.FILE);
+        if(logBytes==null){
+            if(agent.has("interactions"))errors.add(Txt.t("Falta interactions.json.","interactions.json is missing."));
+        }else{
+            JSONObject log;
+            try{log=new JSONObject(new String(logBytes,StandardCharsets.UTF_8));}catch(JSONException e){log=null;}
+            String bad=log!=null&&!pkg.equals(log.optString("package"))?Txt.t("pertenece a otra app","it belongs to another app"):InteractionReport.problem(log,names);
+            JSONObject declared=agent.optJSONObject("interactions");
+            if(bad.isEmpty()&&(declared==null||declared.optInt("schema")!=InteractionReport.SCHEMA||!InteractionReport.FILE.equals(declared.optString("file"))||declared.optInt("count",-1)!=log.getJSONArray("interactions").length()))bad=Txt.t("no coincide con agent.json","it does not match agent.json");
+            if(bad.isEmpty())r.put("interactions",log.getJSONArray("interactions").length());
+            else errors.add(Txt.t("Registro de acciones: ","Action log: ")+bad+".");
+        }
+        JSONObject audit=agent.optJSONObject("audit");
+        Set<String> announced=new HashSet<>();
+        JSONArray listed=audit==null?null:audit.optJSONArray("files");
+        for(int i=0;listed!=null&&i<listed.length();i++)announced.add(listed.optString(i));
+        if(audit!=null&&audit.optInt("schema")!=AuditFiles.SCHEMA)errors.add(Txt.t("Versión de auditoría no admitida.","Audit version not supported."));
+        else for(String f:AuditFiles.ALL){
+            if(announced.contains(f)!=json.containsKey(f)){errors.add(Txt.t("Auditoría: ","Audit: ")+f+Txt.t(" no coincide con agent.json."," does not match agent.json."));continue;}
+            if(!announced.contains(f))continue;
+            String bad=AuditFiles.problem(f,AuditFiles.parse(json.get(f)),pkg,names);
+            if(!bad.isEmpty())errors.add(Txt.t("Auditoría: ","Audit: ")+f+": "+bad+".");
+        }
+        if(!announced.isEmpty())r.put("audit",announced.size());
         byte[] routeBytes=json.get("route.json");
         if(routeBytes!=null){
             r.put("has_route",true);

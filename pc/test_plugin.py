@@ -178,7 +178,7 @@ class RelayTests(unittest.TestCase):
         if os.name != "nt" and not os.access(script, os.X_OK):
             self.fail("server/start must be executable")
         p = subprocess.run([script, "--allow", "", "--serial", ""], input=request(1, "tools/list"), capture_output=True, timeout=60)
-        self.assertEqual(len(json.loads(p.stdout)["result"]["tools"]), 13, p.stderr)
+        self.assertEqual(len(json.loads(p.stdout)["result"]["tools"]), 16, p.stderr)
         self.assertEqual(p.returncode, 0)
 
 

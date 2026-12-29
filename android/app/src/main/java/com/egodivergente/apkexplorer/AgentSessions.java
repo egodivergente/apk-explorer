@@ -28,7 +28,7 @@ final class AgentSessions {
     /** Sessions kept on the phone after a new one has run; older ones are deleted. */
     static final int KEEP = 10;
     /** Report files the engine writes next to the captures (see Engine.writeReports). */
-    static final List<String> REPORTS = Arrays.asList("agent.json", "route.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json");
+    static final List<String> REPORTS = Arrays.asList("agent.json", "route.json", "interactions.json", "issues.json", "performance.json", "navigation.json", "errors.json", "accessibility.json", "environment.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json");
 
     private static final Pattern ID = Pattern.compile("(explore|observe|replay)-[0-9]{1,19}");
     private static final Pattern EXPLORE_FILE = Pattern.compile("screens/([a-z0-9-]{1,60})/([0-9]{3,4})-([a-z0-9-]{1,80})\\.png");
@@ -64,7 +64,7 @@ final class AgentSessions {
                 if (!ActionPolicy.exportableEntry(image)) continue;
                 JSONObject o = new JSONObject().put("number", out.size() + 1).put("title", s.optString("title"))
                         .put("image", image).put("xml", s.optString("xml"));
-                for (String key : new String[]{"section", "screen_id", "route", "depth", "route_step", "capture_mode"})
+                for (String key : new String[]{"section", "screen_id", "route", "depth", "route_step", "capture_mode", "kind", "video", "duration_ms"})
                     if (s.has(key)) o.put(key, s.get(key));
                 out.add(o);
             }

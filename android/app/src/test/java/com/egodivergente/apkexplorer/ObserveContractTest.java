@@ -22,6 +22,21 @@ public class ObserveContractTest {
         assertEquals("la app objetivo no está activa", ActionPolicy.observeBlock(Collections.singletonList(app(PKG, 2, false)), PKG));
     }
 
+    @Test public void theCaptureButtonMustBeGoneBeforeLooking() {
+        String self = "com.egodivergente.apkexplorer";
+        List<ActionPolicy.Win> clear = Arrays.asList(app(PKG, 2, true), system("com.android.systemui", 9, 0, 120));
+        assertFalse(ActionPolicy.ownOverlay(clear, self)); assertFalse(ActionPolicy.vanishing(clear));
+        assertTrue(ActionPolicy.ownOverlay(Arrays.asList(app(PKG, 2, true), system(self, 9, 900, 1060)), self));
+        assertFalse("the app's own screen is not the button", ActionPolicy.ownOverlay(Arrays.asList(app(self, 3, true), app(PKG, 2, false)), self));
+        assertTrue(ActionPolicy.vanishing(Arrays.asList(app(PKG, 2, true), system("", 9, 900, 1060))));
+    }
+
+    @Test public void onlyANewScreenCountsAsCaptured() {
+        assertTrue(Engine.isCaptured("Capturada 1/12 · Inicio")); assertTrue(Engine.isCaptured("Captured 1/12 · Home"));
+        for (String no : new String[]{null, "", "Ya estaba capturada · Inicio", "Already captured · Home", Engine.refused("x"), "No capturada: x", "Not captured: x"})
+            assertFalse(String.valueOf(no), Engine.isCaptured(no));
+    }
+
     @Test public void aDarkMainScreenIsNotInUse() {
         // With the phone screen off Android lists no windows there; exploring the virtual display must go on.
         assertTrue(Engine.mainScreenDark(android.view.Display.STATE_OFF));
@@ -91,11 +106,11 @@ public class ObserveContractTest {
     }
 
     @Test public void routeContractSharedWithArchiveValidator() throws Exception {
-        assertEquals(160, ActionPolicy.MAX_ROUTE_STEPS);
-        assertEquals(1000000, ActionPolicy.MAX_JSON_BYTES);
-        assertEquals(160, ActionPolicy.parsePlan(plan(160, null), PKG).getJSONArray("steps").length());
+        assertEquals(ActionPolicy.MAX_ROUTE_STEPS, ArchiveValidator.MAX_ROUTE_STEPS);
+        assertEquals(ActionPolicy.MAX_JSON_BYTES, ArchiveValidator.MAX_JSON_BYTES);
+        assertEquals(ActionPolicy.MAX_ROUTE_STEPS, ActionPolicy.parsePlan(plan(ActionPolicy.MAX_ROUTE_STEPS, null), PKG).getJSONArray("steps").length());
         assertEquals(1, ActionPolicy.parsePlan(plan(1, "explore"), null).getJSONArray("steps").length());
-        for (String bad : new String[]{plan(161, null), plan(0, null), plan(3, "observe"), "{", plan(1, null).replace(PKG, "x"),
+        for (String bad : new String[]{plan(ActionPolicy.MAX_ROUTE_STEPS + 1, null), plan(0, null), plan(3, "observe"), "{", plan(1, null).replace(PKG, "x"),
                 plan(1, null).replace("back", "type"), plan(1, null).replace("\"schema\":1", "\"schema\":2")})
             try { ActionPolicy.parsePlan(bad, null); fail("accepted " + bad); } catch (IllegalArgumentException expected) {}
         try { ActionPolicy.parsePlan(plan(1, null), "com.example.other"); fail(); } catch (IllegalArgumentException expected) {}

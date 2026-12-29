@@ -57,6 +57,17 @@ public class ComparisonPlanTest {
         assertTrue(p.warnings.stream().anyMatch(w->w.contains("densidad")));
     }
 
+    @Test public void anotherDrawingDensityIsAWarningAndStillPairs()throws Exception{
+        JSONObject before=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0);
+        JSONObject after=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0);
+        after.getJSONObject("environment").put("render_density_dpi",560);
+        ComparisonView.Plan p=ComparisonView.plan(before,after);
+        assertFalse(p.manual);assertEquals(1,p.pairs.size());
+        assertTrue(p.warnings.toString(),p.warnings.stream().anyMatch(w->w.endsWith("densidad de dibujo: 320 → 560")));
+        after.getJSONObject("environment").put("render_density_dpi",320);
+        assertTrue(ComparisonView.plan(before,after).warnings.stream().noneMatch(w->w.contains("densidad")));
+    }
+
     @Test public void observeCapturesRequireManualPairing()throws Exception{
         JSONObject before=ArchiveFixtures.agent("com.example.app","observed",new JSONArray(),0,0).put("mode","observe");
         JSONObject after=ArchiveFixtures.agent("com.example.app","finished_partial",steps("A"),0);
@@ -70,7 +81,7 @@ public class ComparisonPlanTest {
     }
 
     @Test public void truncatedRoutesPairOnlyTheVerifiablePrefix()throws Exception{
-        JSONArray kept=new JSONArray();for(int i=0;i<ActionPolicy.MAX_ROUTE_STEPS;i++)kept.put(new JSONObject().put("kind","back"));
+        JSONArray kept=new JSONArray();for(int i=0;i<ArchiveValidator.LEGACY_ROUTE_STEPS;i++)kept.put(new JSONObject().put("kind","back"));
         JSONObject before=ArchiveFixtures.agent("com.example.app","finished_partial",kept,0,160,200).put("route_truncated",true).put("route_total_steps",230);
         before.getJSONObject("route").put("truncated",true).put("total_steps",230);
         JSONObject after=ArchiveFixtures.agent("com.example.app","finished_partial",new JSONArray(kept.toString()),0,160,200).put("route_truncated",true).put("route_total_steps",240);

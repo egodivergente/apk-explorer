@@ -44,7 +44,7 @@ def load_settings(path=None):
             for key, default in DEFAULT_SETTINGS.items():
                 if key in stored and type(stored[key]) is type(default):
                     result[key] = stored[key]
-        if not 1 <= result["max_states"] <= 500:
+        if result["max_states"] < 1:
             result["max_states"] = 60
         if not 1 <= result["minutes"] <= 120:
             result["minutes"] = 15
@@ -725,7 +725,7 @@ def gui():
     options.pack(fill="x", pady=10)
     ttk.Label(options, text="Máx. pantallas").pack(side="left")
     limit = tk.IntVar(value=saved["max_states"])
-    ttk.Spinbox(options, from_=1, to=500, width=6, textvariable=limit).pack(side="left", padx=8)
+    ttk.Spinbox(options, from_=1, to=2 ** 31 - 1, width=6, textvariable=limit).pack(side="left", padx=8)
     ttk.Label(options, text="Minutos").pack(side="left")
     minutes = tk.IntVar(value=saved["minutes"])
     ttk.Spinbox(options, from_=1, to=120, width=6, textvariable=minutes).pack(side="left", padx=8)
@@ -1031,7 +1031,7 @@ def main(argv=None):
     parser.add_argument("--devices", action="store_true")
     parser.add_argument("--capture-only", action="store_true", help="Captura la pantalla actual sin navegar")
     parser.add_argument("--virtual", action="store_true", help="Pantalla virtual independiente; requiere scrcpy y ADB local")
-    parser.add_argument("--virtual-size", default="720x1600/320", help="Resolución/densidad virtual (ancho x alto / dpi)")
+    parser.add_argument("--virtual-size", help="Resolución/densidad virtual (ancho x alto / dpi); por defecto 360x800 dp con la densidad del móvil")
     parser.add_argument("--inspect", nargs="?", const="", help="Inspección visual para agentes: APK o package; detecta conexión")
     parser.add_argument("--json", action="store_true", help="Devuelve el manifiesto JSON por stdout, progreso por stderr")
     parser.add_argument("--legacy-engine", action="store_true",
@@ -1075,7 +1075,7 @@ def main(argv=None):
                 for flag, value in [("--serial", args.serial), ("--ssh", args.ssh), ("--package", args.package), ("--max-states", args.max_states), ("--max-actions", args.max_actions), ("--minutes", args.minutes), ("--depth", args.depth), ("--delay", args.delay)]:
                     if value is not None:
                         forwarded += [flag, str(value)]
-                return main(["--inspect", str(project), "--output", str(output / "inspection")] + forwarded + (["--json"] if args.json else []) + (["--virtual", "--virtual-size", args.virtual_size] if args.virtual else []))
+                return main(["--inspect", str(project), "--output", str(output / "inspection")] + forwarded + (["--json"] if args.json else []) + (["--virtual"] if args.virtual else []) + (["--virtual-size", args.virtual_size] if args.virtual and args.virtual_size else []))
             from source_render import render_source
             result["renders"] = [render_source(project, output / ("render-" + str(i)), item["profile"],
                 host="" if args.render_local else args.render_host,

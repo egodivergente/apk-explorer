@@ -71,7 +71,8 @@ public class AgentPolicyTest {
         assertEquals(1, AgentPolicy.maxScreens(new JSONObject().put("max_screens", 1)));
         assertEquals(20, AgentPolicy.maxScreens(new JSONObject().put("max_screens", 20)));
         assertEquals(5, AgentPolicy.maxScreens(new JSONObject().put("max_screens", 5.0)));
-        for (Object bad : new Object[]{0, 21, -3, 2.5, "7", true}) {
+        for (int any : new int[]{8, 15, 40, 125, 2500}) assertEquals("no ceiling of our own", any, AgentPolicy.maxScreens(new JSONObject().put("max_screens", any)));
+        for (Object bad : new Object[]{0, -3, 2.5, "7", true, 3000000000L, 1e12, JSONObject.NULL}) {
             try { AgentPolicy.maxScreens(new JSONObject().put("max_screens", bad)); fail(String.valueOf(bad)); } catch (McpServer.ToolError expected) { }
         }
     }

@@ -56,6 +56,14 @@ class VisualAuditTests(unittest.TestCase):
             self.assertFalse(r["comparison_complete"])
             self.assertFalse(r["environment_equal"])
 
+    def test_older_capture_was_drawn_at_its_stated_density(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            for drawn, same in ((320, True), (560, False)):
+                r = compare(self.evidence(p, "a"), self.evidence(p, "b", replay=True, environment={"density_dpi": 320, "render_density_dpi": drawn}), p/str(drawn))
+                self.assertEqual(r["environment_equal"], same)
+                self.assertEqual(r["comparison_complete"], same)
+
     def test_requires_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)

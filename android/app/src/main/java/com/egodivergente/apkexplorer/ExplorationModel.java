@@ -81,6 +81,8 @@ public final class ExplorationModel {
     public final Set<String> backBroken = new HashSet<>();
     public final List<String> visitedPath = new ArrayList<>();
     public int maxDepth = 4, observations, duplicateObservations, actionsDone, navigationActions, restarts, loops, noProgress, externalExits;
+    /** Since the last new screen: a long run that keeps finding some is not a loop. */
+    private int recentRestarts, recentLoops;
     public String current = "", landing = "", stopReason = "";
     public boolean forceRestart;
     private Pending last, lastClick;
@@ -131,7 +133,7 @@ public final class ExplorationModel {
             screens.put(s.id, s);
             registerActs(s, cands);
             seen.screen = s; seen.isNew = true; seen.matchedBy = "nueva";
-            noProgress = 0;
+            noProgress = 0; recentRestarts = 0; recentLoops = 0;
         } else {
             best.visits++;
             registerActs(best, cands);
@@ -151,12 +153,35 @@ public final class ExplorationModel {
         return seen;
     }
 
+    /**
+     * A capture the person asked for: always a screen of its own, even when it is identical to one already stored. The
+     * comparison of {@link #observe} is only for exploring alone.
+     */
+    public Screen manual(ScreenSignature sig, long[] hash, List<Candidate> cands, String title, boolean looseTitle, String heading, String sectionHint) {
+        observations++;
+        Screen s = new Screen();
+        s.id = String.format(Locale.ROOT, "s%03d", screens.size() + 1);
+        s.sig = sig; s.hash = hash; s.heading = heading == null ? "" : heading; s.title = titleOr(title, looseTitle, "");
+        s.section = sectionHint != null && !sectionHint.isEmpty() ? sectionHint : slug(s.title);
+        screens.put(s.id, s);
+        registerActs(s, cands);
+        if (landing.isEmpty()) landing = s.id;
+        visitedPath.add(s.id);
+        current = s.id;
+        return s;
+    }
+
     private void resolve(Pending p, Screen from, Screen to, boolean isNew) {
         Edge e = new Edge();
         e.from = p.from; e.to = to.id; e.key = p.actKey; e.label = p.label; e.step = actionsDone;
         if (p.type.equals("back")) {
-            if (to == from) { backBroken.add(from.id); e.outcome = "sin_cambio"; warn(Txt.t("Atrás no cambió la pantalla ", "Back did not change screen ") + from.id, from.id); }
-            else { backDest.put(p.from, to.id); e.outcome = isNew ? "nueva" : "conocida"; }
+            if (to == from) {
+                if (backDest.remove(from.id) != null) {
+                    loops++;
+                    events.add(new Event("loop", Txt.t("Atrás dejó de avanzar. Se descarta la ruta anterior", "Back stopped working. Retiring the previous route"), from.id, actionsDone));
+                }
+                backBroken.add(from.id); e.outcome = "sin_cambio"; warn(Txt.t("Atrás no cambió la pantalla ", "Back did not change screen ") + from.id, from.id); }
+            else { backBroken.remove(p.from); backDest.put(p.from, to.id); e.outcome = isNew ? "nueva" : "conocida"; }
         } else if (p.type.equals("click") && from != null) {
             Act a = from.act(p.actKey);
             if (to == from) {
@@ -202,7 +227,7 @@ public final class ExplorationModel {
         if (recent.size() >= 8 && noProgress >= 6) {
             Set<String> distinct = new HashSet<>(recent);
             if (distinct.size() <= 2) {
-                loops++;
+                loops++; recentLoops++;
                 events.add(new Event("loop", Txt.t("Bucle de navegación entre ", "Navigation loop between ") + String.join(" ↔ ", distinct) + Txt.t(": se reinicia la app para salir", ": the app is restarted to get out"), s.id, actionsDone));
                 forceRestart = true;
                 for (String id : distinct) { Screen x = screens.get(id); if (x != null) for (Act a : x.acts) if (a.status.equals("done") && distinct.contains(a.dest)) a.broken++; }
@@ -226,16 +251,32 @@ public final class ExplorationModel {
             }
     }
 
+    /** A chain of screens can never be longer than the captures allowed, so a larger maximum is not cut short by the depth. */
+    public static int depthFor(int maxCaptures) { return Math.max(4, maxCaptures); }
+    /** Raises the depth of a session being resumed and brings back what was left out only for being too deep. */
+    public void deepen(int depth) {
+        if (depth <= maxDepth) return;
+        maxDepth = depth;
+        for (Screen s : screens.values()) if (s.depth < depth) for (Act a : s.acts)
+            if (a.status.equals("skipped") && (a.reason.startsWith("profundidad máxima (") || a.reason.startsWith("maximum depth ("))) { a.status = "pending"; a.reason = ""; }
+    }
+
+    // Repeated controls across variants of a screen lose priority but remain reachable.
+    private final Map<String, Integer> explored = new HashMap<>();
+    private double priority(Act a) {
+        return a.rank + 12.0 * Math.min(6, explored.getOrDefault(a.key, 0));
+    }
+
     public Act bestPending(Screen s) {
         Act best = null;
-        for (Act a : s.acts) if (a.status.equals("pending") && a.attempts < 2 && !excluded.contains(a) && (best == null || a.rank < best.rank)) best = a;
+        for (Act a : s.acts) if (a.status.equals("pending") && a.attempts < 2 && !excluded.contains(a) && (best == null || priority(a) < priority(best))) best = a;
         return best;
     }
 
     public Decision next(List<Candidate> cands) {
         if (noProgress >= MAX_NO_PROGRESS) return stop(noProgress + Txt.t(" acciones seguidas sin pantallas nuevas", " actions in a row without new screens"));
-        if (loops >= 3) return stop(Txt.t("bucle persistente de navegación","persistent navigation loop"));
-        if (forceRestart) { forceRestart = false; if (restarts < MAX_RESTARTS) return restart(Txt.t("salir de un bucle","get out of a loop")); }
+        if (recentLoops >= 3) return stop(Txt.t("bucle persistente de navegación","persistent navigation loop"));
+        if (forceRestart) { forceRestart = false; if (recentRestarts < MAX_RESTARTS) return restart(Txt.t("salir de un bucle","get out of a loop")); }
         excluded.clear();
         resolveKnownTabs();
         for (int attempt = 0; attempt < 64; attempt++) {
@@ -261,12 +302,12 @@ public final class ExplorationModel {
                 if (x.unreachable) { abandoned = true; continue; }
                 Integer d = dist.get(x.id);
                 if (d == null) { unreachable.add(x); continue; }
-                double score = a.rank + 12.0 * x.depth + 4.0 * d;
+                double score = priority(a) + 12.0 * x.depth + 4.0 * d;
                 if (score < bestScore) { bestScore = score; bestScreen = x; bestAct = a; }
             }
             if (bestScreen == null) {
                 if (unreachable.isEmpty()) return stop(abandoned ? noRoute() : excluded.isEmpty() ? COMPLETE : Txt.t("quedan acciones pendientes que no están visibles ahora","there are pending actions that are not visible now"));
-                if (restarts < MAX_RESTARTS && !freshStart) return restart(Txt.t("llegar a pantallas pendientes","reach pending screens"));
+                if (recentRestarts < MAX_RESTARTS && !freshStart) return restart(Txt.t("llegar a pantallas pendientes","reach pending screens"));
                 for (Screen x : unreachable) { x.unreachable = true; events.add(new Event("error", Txt.t("Pantalla inalcanzable desde la app: ", "Screen that cannot be reached from the app: ") + x.id + " «" + x.title + "»", x.id, actionsDone)); }
                 continue;
             }
@@ -294,7 +335,7 @@ public final class ExplorationModel {
     private static String noRoute() { return Txt.t("sin ruta fiable hacia las pantallas pendientes","no reliable route to the pending screens"); }
 
     private Decision stop(String why) { stopReason = why; return Decision.stop(why); }
-    private Decision restart(String why) { restarts++; return Decision.of(Decision.Type.RESTART, why); }
+    private Decision restart(String why) { restarts++; recentRestarts++; return Decision.of(Decision.Type.RESTART, why); }
 
     private Candidate find(List<Candidate> cands, String key) {
         for (Candidate c : cands) if (c.key.equals(key) && c.skipReason == null) return c;
@@ -311,8 +352,9 @@ public final class ExplorationModel {
             if (y == null || y.unreachable) continue;
             Hop h = new Hop(); h.type = "click"; h.act = a; h.from = x; h.to = y; out.add(h);
         }
+        if (backBroken.contains(x.id)) return out;
         String bd = backDest.get(x.id);
-        if (bd == null && !x.parent.isEmpty() && !backBroken.contains(x.id)) bd = x.parent;
+        if (bd == null && !x.parent.isEmpty()) bd = x.parent;
         if (bd != null && !bd.equals(x.id) && screens.containsKey(bd)) {
             Hop h = new Hop(); h.type = "back"; h.from = x; h.to = screens.get(bd); out.add(h);
         }
@@ -324,7 +366,9 @@ public final class ExplorationModel {
         Pending p = new Pending();
         p.from = current;
         switch (d.type) {
-            case CLICK: p.type = "click"; p.actKey = d.act.key; p.label = d.act.label; p.explore = d.exploring; d.act.attempts++;
+            case CLICK: p.type = "click"; p.actKey = d.act.key; p.label = d.act.label; p.explore = d.exploring;
+                if (d.exploring) explored.merge(d.act.key, 1, Integer::sum);
+                d.act.attempts++;
                 // A navigation hop that keeps failing to reach its destination is retired after three tries.
                 if (!d.exploring) { d.act.hopTries++; if (d.act.hopTries >= 3) d.act.broken = Math.max(d.act.broken, 2); } actionsDone++; if (!d.exploring) navigationActions++; break;
             case BACK: p.type = "back"; p.label = Txt.t("Atrás","Back"); actionsDone++; navigationActions++; break;

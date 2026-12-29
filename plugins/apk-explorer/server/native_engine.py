@@ -16,15 +16,25 @@ PACKAGE = "com.egodivergente.apkexplorer"
 MIN_VERSION_CODE = 11
 #: The app's minSdk: Android 14.
 MIN_SDK = 34
-#: The engine stops itself at 8 minutes; this leaves time to write and send the archive.
+#: The engine ends on its own after 8 minutes without a new screen; this leaves time to write and send the archive.
 SESSION_TIMEOUT = 10 * 60
-MAX_SCREENS = 40
-REPORTS = ("agent.json", "route.json", "AUDIT.md", "REPORT.md", "index.html", "exploration.json")
-ENTRY = re.compile(r"screens/[a-z0-9-]{1,60}/[0-9]{3,4}-[a-z0-9-]{1,80}\.(png|xml)|screen-[0-9]{4}\.(png|xml)")
+#: A Java int: the engine keeps as many captures as asked, with no ceiling of its own.
+MAX_INT = 2 ** 31 - 1
+MAX_ROUTE_STEPS = 3000
+AUDIT_FILES = ("issues.json", "performance.json", "navigation.json", "errors.json", "accessibility.json", "environment.json")
+REPORTS = ("agent.json", "route.json", "interactions.json", *AUDIT_FILES, "AUDIT.md", "REPORT.md", "index.html", "exploration.json")
+ENTRY = re.compile(r"screens/[a-z0-9-]{1,60}/[0-9]{3,6}-[a-z0-9-]{1,80}\.(png|xml|mp4)|screen-[0-9]{4,6}\.(png|xml|mp4)")
 PACKAGE_NAME = re.compile(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+")
 APK_PATH = re.compile(r"/[\w./~=+-]+\.apk")
-MAX_ENTRY_BYTES = 40 * 1024 * 1024
-MAX_ARCHIVE_BYTES = 600 * 1024 * 1024
+MAX_ENTRY_BYTES = 48 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 2000 * 1024 * 1024
+
+
+def max_captures(value):
+    """The maximum of an automatic run: any whole number from 1 up. Nothing is trimmed in silence."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_INT:
+        raise ValueError("The maximum of captures must be a whole number, 1 or more")
+    return value
 
 
 class NotInstalled(RuntimeError):
@@ -100,9 +110,12 @@ def bundle(folder):
             continue
         screen = {"number": len(screens) + 1, "title": state.get("title", ""), "image": str(folder / image),
                   "ui_tree": str(folder / xml) if ENTRY.fullmatch(xml) and (folder / xml).is_file() else None}
-        for key in ("section", "screen_id", "route", "depth", "route_step", "capture_mode"):
+        for key in ("section", "screen_id", "route", "depth", "route_step", "capture_mode", "kind", "duration_ms"):
             if key in state:
                 screen[key] = state[key]
+        video = state.get("video", "")
+        if ENTRY.fullmatch(video) and (folder / video).is_file():
+            screen["video"] = str(folder / video)
         screens.append(screen)
     manifest = {
         "schema_version": 1, "engine": "native", "status": report.get("status"), "package": report.get("package"),
@@ -137,15 +150,15 @@ def explore(device, app, package, max_screens, output, log=print):
     remote = "/data/local/tmp/apk-explorer-pc-" + uuid.uuid4().hex + ".zip"
     output = Path(output)
     output.mkdir(parents=True)
-    line = command(app["apk"], "Engine", [package, max(1, min(MAX_SCREENS, int(max_screens))), remote])
+    line = command(app["apk"], "Engine", [package, max_captures(max_screens), remote])
     try:
         log(f"Motor de APK Explorer {app['version_name']} en una pantalla virtual: {package}")
         try:
-            device.call("shell", line, timeout=SESSION_TIMEOUT)
+            device.call("shell", line, timeout=SESSION_TIMEOUT + 60 * max_screens)
         except RuntimeError as exc:
             # Exit 1 means the session ended in error; its archive still says why.
             log("El motor terminó con error: " + str(exc)[:300])
-        data = device.call("exec-out", "cat " + remote, binary=True, timeout=120)
+        data = device.call("exec-out", "cat " + remote, binary=True, timeout=900)
         if not data.startswith(b"PK"):
             raise RuntimeError("El motor no dejó archivo de la sesión.")
         (output / "session.zip").write_bytes(data)

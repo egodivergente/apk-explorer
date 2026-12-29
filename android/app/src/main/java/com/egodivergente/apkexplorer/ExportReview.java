@@ -20,22 +20,23 @@ import org.json.*;
 final class ExportReview {
     interface Callback { void ready(File reviewed); }
 
-    static final int MAX_ENTRIES=4000, MAX_STATES=1000, MAX_ROUTE_STEPS=ActionPolicy.MAX_ROUTE_STEPS, MAX_NAME=200;
-    static final long MAX_ENTRY_BYTES=15L*1024*1024, MAX_TOTAL_BYTES=60L*1024*1024, MAX_JSON_BYTES=ActionPolicy.MAX_JSON_BYTES, MAX_SOURCE_BYTES=200L*1024*1024;
-    static final long MAX_PIXELS=10_000_000L, MAX_SCAN_BYTES=2L*1024*1024;
-    private static final Pattern IMAGE=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.png|screen-[0-9]{4}\\.png");
-    private static final Pattern XML=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,5}-[a-z0-9-]{1,80}\\.xml|screen-[0-9]{4}\\.xml");
+    static final int MAX_ENTRIES=ArchiveValidator.MAX_ENTRIES, MAX_STATES=ArchiveValidator.MAX_STATES, MAX_ROUTE_STEPS=ActionPolicy.MAX_ROUTE_STEPS, MAX_NAME=200;
+    static final long MAX_ENTRY_BYTES=ArchiveValidator.MAX_ENTRY_BYTES, MAX_VIDEO_BYTES=ArchiveValidator.MAX_VIDEO_BYTES, MAX_TOTAL_BYTES=ArchiveValidator.MAX_TOTAL_BYTES-10L*1024*1024, MAX_JSON_BYTES=ActionPolicy.MAX_JSON_BYTES, MAX_SOURCE_BYTES=ArchiveValidator.MAX_TOTAL_BYTES;
+    static final long MAX_PIXELS=10_000_000L, MAX_LONG_PIXELS=GalleryView.MAX_PIXELS, MAX_SCAN_BYTES=2L*1024*1024;
+    private static final Pattern IMAGE=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.png|screen-[0-9]{4,6}\\.png");
+    private static final Pattern XML=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.xml|screen-[0-9]{4,6}\\.xml");
+    private static final Pattern VIDEO=Pattern.compile("screens/[a-z0-9-]{1,64}/[0-9]{3,6}-[a-z0-9-]{1,80}\\.mp4|screen-[0-9]{4,6}\\.mp4");
     private static final Pattern PACKAGE=Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
     private static final Pattern TOKEN=Pattern.compile("[a-z_]{1,40}"), VERSION=Pattern.compile("[\\w .+()-]{1,64}"), ENV_TEXT=Pattern.compile("[\\w .,+()-]{0,64}");
     private static final Set<String> STATUSES=new HashSet<>(Arrays.asList("finished_partial","finished_complete","stopped","external_boundary","replay_complete","observed","error"));
     private static final Set<String> KINDS=new HashSet<>(Arrays.asList("back","click","restart","scroll"));
-    private static final String[] ENV_INTS={"width","height","density_dpi","sdk","night_mode"}, ENV_TEXTS={"model","locale","font_scale"};
+    private static final String[] ENV_INTS={"width","height","density_dpi","render_density_dpi","sdk","night_mode"}, ENV_TEXTS={"model","locale","font_scale"};
     private static final byte[] PNG={(byte)0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
 
     private ExportReview(){}
 
     static final class Item {
-        final String image, xml; final int routeStep; String title=""; final List<String> risks=new ArrayList<>();
+        final String image, xml; final int routeStep; String title="", kind="", video=""; long ms; final List<String> risks=new ArrayList<>();
         Item(String image,String xml,int routeStep){this.image=image;this.xml=xml;this.routeStep=routeStep;}
     }
 
@@ -45,7 +46,12 @@ final class ExportReview {
         int routeTotal=-1;
         JSONObject environment=new JSONObject();
         JSONObject route;
+        /** What was done and what followed; null when the capture has none or it cannot be trusted. */
+        JSONObject log;
+        /** The technical files of a full audit, by name; empty when the capture was not audited. */
+        Map<String,JSONObject> audit=Collections.emptyMap();
         final List<Item> items=new ArrayList<>();
+        boolean hasVideo(boolean[] selected){for(int i=0;i<items.size();i++)if(selected[i]&&!items.get(i).video.isEmpty())return true;return false;}
         int flagged(){int n=0;for(Item i:items)if(!i.risks.isEmpty())n++;return n;}
     }
 
@@ -75,7 +81,7 @@ final class ExportReview {
         if(states.length()>MAX_STATES)throw new IOException(Txt.t("Demasiadas pantallas en la captura.","Too many screens in the capture."));
         s.routeTruncated=agent.optBoolean("route_truncated");
         Object total=agent.opt("route_total_steps");
-        if(s.routeTruncated&&total instanceof Integer&&(Integer)total>MAX_ROUTE_STEPS)s.routeTotal=(Integer)total;
+        if(s.routeTruncated&&total instanceof Integer&&(Integer)total>ArchiveValidator.LEGACY_ROUTE_STEPS)s.routeTotal=(Integer)total;
         int stepLimit=s.routeTruncated?(s.routeTotal<0?Integer.MAX_VALUE:s.routeTotal):MAX_ROUTE_STEPS;
         Set<String> seen=new HashSet<>();
         for(int i=0;i<states.length();i++){
@@ -98,10 +104,20 @@ final class ExportReview {
             Item item=new Item(image,xml,routeStep);
             String title=state.optString("title","").trim();
             item.title=title.length()>80?title.substring(0,80)+"…":title;
+            String kind=state.optString("kind","");item.kind=kind.equals("long")||kind.equals("video")?kind:"";
+            item.video=state.optString("video","");item.ms=Math.max(0,Math.min(3_600_000L,state.optLong("duration_ms")));
+            if(!item.video.isEmpty()){
+                ZipEntry clip=zip.getEntry(item.video);
+                if(!VIDEO.matcher(item.video).matches()||!seen.add(item.video)||clip==null||clip.isDirectory())throw new IOException(label+Txt.t("falta el vídeo.","the video is missing."));
+                if(clip.getSize()>MAX_VIDEO_BYTES)throw new IOException(label+Txt.t("vídeo demasiado grande.","video too large."));
+            }
+            if(item.kind.equals("video")==item.video.isEmpty())throw new IOException(label+Txt.t("falta el vídeo.","the video is missing."));
             if(!xml.isEmpty())try(InputStream in=zip.getInputStream(zip.getEntry(xml))){item.risks.addAll(risks(new String(in.readNBytes((int)MAX_SCAN_BYTES),StandardCharsets.UTF_8)));}
             s.items.add(item);
         }
         s.route=s.failed?null:route(zip,s);
+        s.log=log(zip,s.pkg);
+        s.audit=AuditFiles.read(zip,s.pkg);
         return s;
     }
 
@@ -133,16 +149,39 @@ final class ExportReview {
             if(route.optBoolean("truncated")){
                 s.routeTruncated=true;
                 Object total=route.opt("total_steps");
-                if(s.routeTotal<0&&total instanceof Integer&&(Integer)total>MAX_ROUTE_STEPS)s.routeTotal=(Integer)total;
+                if(s.routeTotal<0&&total instanceof Integer&&(Integer)total>steps.length())s.routeTotal=(Integer)total;
             }
-            if(s.routeTruncated&&steps.length()!=MAX_ROUTE_STEPS)return null;
+            if(s.routeTruncated&&steps.length()!=MAX_ROUTE_STEPS&&steps.length()!=ArchiveValidator.LEGACY_ROUTE_STEPS)return null;
             for(Item item:items)if(item.routeStep<0||!s.routeTruncated&&item.routeStep>steps.length()||s.routeTotal>=0&&item.routeStep>s.routeTotal)return null;
             return route;
         }catch(IOException|JSONException e){return null;}
     }
 
+    /** The log is an extra: a capture without one, or with one that does not hold up, is exported all the same. */
+    private static JSONObject log(ZipFile zip,String pkg){
+        try{
+            ZipEntry entry=zip.getEntry(InteractionReport.FILE);
+            if(entry==null||entry.isDirectory())return null;
+            JSONObject log=new JSONObject(new String(read(zip,InteractionReport.FILE,MAX_JSON_BYTES),StandardCharsets.UTF_8));
+            Set<String> names=new HashSet<>();
+            for(Enumeration<? extends ZipEntry> all=zip.entries();all.hasMoreElements();)names.add(all.nextElement().getName());
+            return pkg.equals(log.optString("package"))&&InteractionReport.problem(log,names).isEmpty()?log:null;
+        }catch(IOException|JSONException e){return null;}
+    }
+
+    private static String tooLarge(){return Txt.t("La exportación supera "+MAX_TOTAL_BYTES/1048576+" MB. Selecciona menos capturas.","The export is over "+MAX_TOTAL_BYTES/1048576+" MB. Select fewer captures.");}
     static boolean routeIncluded(ExportPlan s,boolean[] selected,boolean technical){return technical&&s.route!=null&&count(selected)==s.items.size();}
 
+    static final long MIN_FREE_BYTES=100L*1024*1024;
+    /** At most what the ZIP of a selection takes: what is chosen, before compressing. */
+    static long size(ZipFile zip,ExportPlan s,boolean[] selected,boolean technical){
+        long n=0;
+        for(int i=0;i<selected.length;i++)if(selected[i]){
+            Item x=s.items.get(i);
+            for(String name:new String[]{x.image,technical?x.xml:"",x.video}){ZipEntry e=name.isEmpty()?null:zip.getEntry(name);if(e!=null)n+=Math.max(0,e.getSize());}
+        }
+        return n;
+    }
     static int count(boolean[] selected){int n=0;for(boolean b:selected)if(b)n++;return n;}
 
     /** Writes only the chosen captures under neutral names. Nothing else from the source is copied verbatim. */
@@ -151,17 +190,23 @@ final class ExportReview {
         int n=count(selected);
         if(n==0)throw new IOException(Txt.t("Selecciona al menos una captura.","Select at least one capture."));
         boolean withRoute=routeIncluded(s,selected,technical);
+        boolean withLog=false;
+        Map<String,JSONObject> audit=new LinkedHashMap<>();
         long[] total={0};
         try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)))){
             JSONArray states=new JSONArray();
-            int k=0;
+            Map<String,String> files=new HashMap<>();
+            int k=0,videos=0;
             for(int i=0;i<selected.length;i++){
                 if(!selected[i])continue;
                 Item item=s.items.get(i);
                 String stem=String.format(Locale.ROOT,"screen-%04d",++k);
-                copy(zip,item.image,stem+".png",z,total,true);
+                copy(zip,item.image,stem+".png",z,total,MAX_ENTRY_BYTES,true);
+                files.put(item.image,stem+".png");
                 JSONObject state=new JSONObject().put("image",stem+".png");
-                if(technical&&!item.xml.isEmpty()){copy(zip,item.xml,stem+".xml",z,total,false);state.put("xml",stem+".xml");}
+                if(technical&&!item.xml.isEmpty()){copy(zip,item.xml,stem+".xml",z,total,MAX_ENTRY_BYTES,false);state.put("xml",stem+".xml");files.put(item.xml,stem+".xml");}
+                if(!item.kind.isEmpty())state.put("kind",item.kind);
+                if(!item.video.isEmpty()){copy(zip,item.video,stem+".mp4",z,total,MAX_VIDEO_BYTES,false);state.put("video",stem+".mp4").put("duration_ms",item.ms);files.put(item.video,stem+".mp4");videos++;}
                 if(withRoute)state.put("route_step",item.routeStep);
                 states.put(state);
             }
@@ -179,20 +224,31 @@ final class ExportReview {
                 agent.put("route",plan);
                 entry(z,"route.json",plan.toString(2).getBytes(StandardCharsets.UTF_8),total);
             }
-            if(technical)entry(z,"REPORT.md",report(s,n,withRoute).getBytes(StandardCharsets.UTF_8),total);
+            JSONObject log=technical&&s.log!=null?InteractionReport.exported(s.log,files,n==s.items.size(),s.pkg):null;
+            byte[] logged=log==null?null:InteractionReport.bytes(log);
+            if(logged!=null){entry(z,InteractionReport.FILE,logged,total);agent.put("interactions",InteractionReport.declared(log));withLog=true;}
+            if(technical&&!s.audit.isEmpty()){
+                List<String> reports=new ArrayList<>();if(withRoute)reports.add("route.json");if(withLog)reports.add(InteractionReport.FILE);
+                for(Map.Entry<String,byte[]> f:AuditFiles.chosen(s.audit,files,reports,n==s.items.size(),audit).entrySet())entry(z,f.getKey(),f.getValue(),total);
+                if(!audit.isEmpty())agent.put("audit",AuditFiles.declared(audit.keySet()));
+            }
+            if(technical)entry(z,"REPORT.md",report(s,n,videos,withRoute,withLog?log:null,audit).getBytes(StandardCharsets.UTF_8),total);
             entry(z,"agent.json",agent.toString(2).getBytes(StandardCharsets.UTF_8),total);
         }catch(JSONException e){throw new IOException(Txt.t("No se pudo preparar agent.json.","agent.json could not be prepared."));}
-        verify(out,n,technical,withRoute);
+        verify(out,n,technical,withRoute,withLog,audit.keySet());
     }
 
-    static String report(ExportPlan s,int n,boolean withRoute){
+    static String report(ExportPlan s,int n,int videos,boolean withRoute,JSONObject log,Map<String,JSONObject> audit){
         return Txt.t("# Exportación revisada\n\n","# Reviewed export\n\n")
             +"- App: "+s.pkg+(s.appVersion.isEmpty()?"":" "+s.appVersion)+"\n"
             +(s.failed?Txt.t("- Resultado: la exploración terminó con error; evidencia parcial\n","- Result: the run ended with an error; partial evidence\n"):"")
             +Txt.t("- Capturas incluidas: ","- Captures included: ")+n+" (screen-0001.png…)\n"
+            +(videos==0?"":Txt.t("- De ellas, vídeos sin sonido: ","- Of those, videos without sound: ")+videos+" (.mp4)\n")
             +Txt.t("- Árboles de elementos: solo de las capturas incluidas\n","- Element trees: only for the captures included\n")
-            +Txt.t("- Recorrido: ","- Run: ")+(!withRoute?Txt.t("no incluido","not included"):s.routeTruncated?Txt.t("truncado (route.json: ","cut short (route.json: ")+prefix(s)+Txt.t("); no se puede repetir completo","); it cannot be repeated whole"):Txt.t("incluido (route.json)","included (route.json)"))+"\n\n"
-            +Txt.t("La cobertura es parcial. Las imágenes y los árboles pueden mostrar datos de la app; no se han ocultado ni difuminado.\n","Coverage is partial. Images and trees can show data from the app; nothing was hidden or blurred.\n");
+            +Txt.t("- Recorrido: ","- Run: ")+(!withRoute?Txt.t("no incluido","not included"):s.routeTruncated?Txt.t("truncado (route.json: ","cut short (route.json: ")+prefix(s)+Txt.t("); no se puede repetir completo","); it cannot be repeated whole"):Txt.t("incluido (route.json)","included (route.json)"))+"\n"
+            +(log==null?"":Txt.t("- Acciones y resultados: ","- Actions and results: ")+log.optJSONArray("interactions").length()+" ("+InteractionReport.FILE+")\n")+"\n"
+            +Txt.t("La cobertura es parcial. Las imágenes, los vídeos y los árboles pueden mostrar datos de la app; revísalos antes de compartirlos.\n","Coverage is partial. Images, videos and trees can show data from the app; review them before sharing.\n")
+            +InteractionReport.markdown(log)+(audit.isEmpty()?"":AuditMarkdown.of(audit));
     }
 
     static String prefix(ExportPlan s){
@@ -202,11 +258,11 @@ final class ExportReview {
 
     private static void entry(ZipOutputStream z,String name,byte[] bytes,long[] total)throws IOException{
         total[0]+=bytes.length;
-        if(total[0]>MAX_TOTAL_BYTES)throw new IOException(Txt.t("La exportación supera 60 MB. Selecciona menos capturas.","The export is over 60 MB. Select fewer captures."));
+        if(total[0]>MAX_TOTAL_BYTES)throw new IOException(tooLarge());
         z.putNextEntry(new ZipEntry(name));z.write(bytes);z.closeEntry();
     }
 
-    private static void copy(ZipFile zip,String from,String to,ZipOutputStream z,long[] total,boolean png)throws IOException{
+    private static void copy(ZipFile zip,String from,String to,ZipOutputStream z,long[] total,long limit,boolean png)throws IOException{
         ZipEntry e=zip.getEntry(from);
         if(e==null||e.isDirectory())throw new IOException(Txt.t("Falta ","Missing ")+to+Txt.t(" en la captura original."," in the original capture."));
         z.putNextEntry(new ZipEntry(to));
@@ -216,8 +272,8 @@ final class ExportReview {
             while((r=in.read(b))!=-1){
                 if(headLen<head.length){int c=Math.min(r,head.length-headLen);System.arraycopy(b,0,head,headLen,c);headLen+=c;if(png&&headLen==head.length)checkPng(head,to+": ");}
                 size+=r;total[0]+=r;
-                if(size>MAX_ENTRY_BYTES)throw new IOException(to+Txt.t(": archivo demasiado grande.",": file too large."));
-                if(total[0]>MAX_TOTAL_BYTES)throw new IOException(Txt.t("La exportación supera 60 MB. Selecciona menos capturas.","The export is over 60 MB. Select fewer captures."));
+                if(size>limit)throw new IOException(to+Txt.t(": archivo demasiado grande.",": file too large."));
+                if(total[0]>MAX_TOTAL_BYTES)throw new IOException(tooLarge());
                 crc.update(b,0,r);z.write(b,0,r);
             }
         }
@@ -231,11 +287,11 @@ final class ExportReview {
         for(int i=0;i<PNG.length;i++)if(head[i]!=PNG[i])throw new IOException(label+Txt.t("la imagen no es un PNG válido.","the image is not a valid PNG."));
         long w=((head[16]&0xffL)<<24)|((head[17]&0xff)<<16)|((head[18]&0xff)<<8)|(head[19]&0xff);
         long h=((head[20]&0xffL)<<24)|((head[21]&0xff)<<16)|((head[22]&0xff)<<8)|(head[23]&0xff);
-        if(w<=0||h<=0||w*h>MAX_PIXELS)throw new IOException(label+Txt.t("dimensiones de imagen no admitidas.","image size not supported."));
+        if(w<=0||h<=0||w*h>(h>=2*w?MAX_LONG_PIXELS:MAX_PIXELS))throw new IOException(label+Txt.t("dimensiones de imagen no admitidas.","image size not supported."));
     }
 
     /** Re-reads the written file so the caller only ever receives a ZIP whose contents match the selection. */
-    static void verify(File out,int n,boolean technical,boolean withRoute)throws IOException{
+    static void verify(File out,int n,boolean technical,boolean withRoute,boolean withLog,Set<String> audit)throws IOException{
         try(ZipFile zip=new ZipFile(out)){
             Set<String> names=new HashSet<>();
             Enumeration<? extends ZipEntry> all=zip.entries();
@@ -246,12 +302,23 @@ final class ExportReview {
             Set<String> expected=new HashSet<>(Collections.singleton("agent.json"));
             if(technical)expected.add("REPORT.md");
             if(withRoute)expected.add("route.json");
+            if(withLog!=agent.has("interactions"))throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
+            if(withLog){
+                expected.add(InteractionReport.FILE);
+                if(!technical||!InteractionReport.problem(new JSONObject(new String(read(zip,InteractionReport.FILE,MAX_JSON_BYTES),StandardCharsets.UTF_8)),names).isEmpty())throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
+            }
+            if(agent.has("audit")==audit.isEmpty()||!technical&&!audit.isEmpty())throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
+            for(String name:audit){
+                expected.add(name);
+                if(!AuditFiles.problem(name,AuditFiles.parse(read(zip,name,MAX_JSON_BYTES)),agent.getString("package"),names).isEmpty())throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
+            }
             for(int i=0;i<n;i++){
                 JSONObject s=states.getJSONObject(i);
                 String stem=String.format(Locale.ROOT,"screen-%04d",i+1);
                 if(!s.getString("image").equals(stem+".png"))throw new IOException(Txt.t("Exportación inválida.","Invalid export."));
                 expected.add(stem+".png");
                 if(s.has("xml")){if(!technical||!s.getString("xml").equals(stem+".xml"))throw new IOException(Txt.t("Exportación inválida.","Invalid export."));expected.add(stem+".xml");}
+                if(s.has("video")){if(!s.getString("video").equals(stem+".mp4"))throw new IOException(Txt.t("Exportación inválida.","Invalid export."));expected.add(stem+".mp4");}
             }
             if(!names.equals(expected))throw new IOException(Txt.t("Exportación inválida: contenido inesperado.","Invalid export: unexpected content."));
         }catch(JSONException e){throw new IOException(Txt.t("Exportación inválida.","Invalid export."));}
@@ -290,6 +357,9 @@ final class ExportReview {
         }
         return new ArrayList<>(found);
     }
+
+    /** Whether the text holds any of that personal data. */
+    static boolean personal(String v){Set<String> found=new LinkedHashSet<>();scan(v,found);return !found.isEmpty();}
 
     private static void scan(String v,Set<String> found){
         if(EMAIL.matcher(v).find())found.add(Txt.t("correo","email"));
@@ -427,7 +497,9 @@ final class ExportReview {
         }
 
         void loaded(ExportPlan s){
-            data=s;selected=new boolean[s.items.size()];Arrays.fill(selected,true);
+            data=s;selected=new boolean[s.items.size()];
+            // A video cannot be looked over in the list, so it only goes out when the person adds it.
+            for(int i=0;i<selected.length;i++)selected[i]=s.items.get(i).video.isEmpty();
             progress.setVisibility(View.GONE);all.setEnabled(true);tech.setEnabled(true);
             if(s.failed)partial.setVisibility(View.VISIBLE);
             int flagged=s.flagged();
@@ -461,10 +533,10 @@ final class ExportReview {
             Item item=data.items.get(i);
             String name=name(i);
             ((TextView)v[1]).setText(name);
-            TextView hint=(TextView)v[2];hint.setText(item.risks.isEmpty()?"":str(R.string.check_risks,String.join(", ",item.risks)));hint.setVisibility(item.risks.isEmpty()?View.GONE:View.VISIBLE);
+            TextView hint=(TextView)v[2];String warn=!item.video.isEmpty()?str(R.string.check_video):item.risks.isEmpty()?"":str(R.string.check_risks,String.join(", ",item.risks));hint.setText(warn);hint.setVisibility(warn.isEmpty()?View.GONE:View.VISIBLE);
             box.setChecked(selected[i]);
             row.setContentDescription(str(selected[i]?R.string.capture_included:R.string.capture_excluded,name));
-            thumb.setContentDescription(str(R.string.see_image)+": "+name);
+            int look=item.video.isEmpty()?R.string.see_image:R.string.see_video;((TextView)v[3]).setText(look);thumb.setContentDescription(str(look)+": "+name);
             Bitmap cached=thumbs.get(i);
             thumb.setImageBitmap(cached);
             if(cached==null)thumb(i);
@@ -473,49 +545,39 @@ final class ExportReview {
             return row;
         }
 
-        /** Same name as in the gallery. It is only shown here: titles never go into the export. */
-        String name(int i){String t=data.items.get(i).title;return t.isEmpty()?str(R.string.capture_number,i+1):(i+1)+". "+t;}
+        /** Same name as in the gallery. It is only shown here: the list of captures never carries titles (the log does, with the technical data). */
+        String name(int i){Item item=data.items.get(i);String t=item.title,kind=GalleryView.kind(a,item.kind,item.ms);return t.isEmpty()?str(R.string.capture_number,i+1)+(kind.isEmpty()?"":" · "+kind):(i+1)+". "+(kind.isEmpty()?t:item.kind.equals("video")?kind:kind+" · "+t);}
 
         void thumb(int i){
             if(closed||!loading.add(i))return;
             String image=data.items.get(i).image;int target=dp(120);
             submit(()->{
-                Bitmap b=closed?null:decode(image,target,target);
+                Bitmap b=closed?null:GalleryView.thumb(zip,image,target);
                 ui.post(()->{loading.remove(i);if(b!=null&&!closed){thumbs.put(i,b);adapter.notifyDataSetChanged();}});
             });
         }
 
         boolean submit(Runnable r){try{worker.execute(r);return true;}catch(RejectedExecutionException e){return false;}}
 
-        /** Worker only. Decodes one entry straight from the ZIP at a reduced size; nothing is extracted to disk. */
-        Bitmap decode(String image,int maxW,int maxH){
-            try{
-                ZipEntry e=zip.getEntry(image);if(e==null)return null;
-                BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
-                try(InputStream in=zip.getInputStream(e)){BitmapFactory.decodeStream(in,null,o);}
-                if(o.outWidth<=0||o.outHeight<=0||(long)o.outWidth*o.outHeight>MAX_PIXELS)return null;
-                int sample=1;while(o.outWidth/(sample*2)>=maxW||o.outHeight/(sample*2)>=maxH)sample*=2;
-                BitmapFactory.Options d=new BitmapFactory.Options();d.inSampleSize=sample;
-                try(InputStream in=zip.getInputStream(e)){return BitmapFactory.decodeStream(in,null,d);}
-            }catch(IOException|RuntimeException e){return null;}
-        }
-
         void viewer(int i){
             Dialog view=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
             LinearLayout frame=new LinearLayout(a);frame.setOrientation(LinearLayout.VERTICAL);frame.setBackgroundColor(Color.BLACK);frame.setPadding(dp(16),dp(8),dp(16),dp(16));insets(frame,16);
             top(frame,name(i),Color.WHITE,17,view);
-            GalleryView.ZoomImageView image=new GalleryView.ZoomImageView(a);image.setContentDescription(name(i));frame.addView(image,new LinearLayout.LayoutParams(-1,0,1));
-            TextView status=text(frame,str(R.string.checking),13,MUTED);status.setGravity(Gravity.CENTER);
+            GalleryView.ZoomImageView image=new GalleryView.ZoomImageView(a);image.setContentDescription(name(i));
+            TextView status=new TextView(a);
+            VideoPane video=new VideoPane(a,image,()->{status.setText(R.string.video_failed);status.setVisibility(View.VISIBLE);});
+            frame.addView(video.stage,new LinearLayout.LayoutParams(-1,0,1));frame.addView(video.bar);
+            status.setText(R.string.checking);status.setTextSize(13);status.setTextColor(MUTED);status.setPadding(0,dp(4),0,dp(4));status.setGravity(Gravity.CENTER);frame.addView(status);
             CheckBox keep=new CheckBox(a);keep.setText(str(R.string.include_capture));keep.setTextColor(Color.WHITE);keep.setTextSize(15);keep.setButtonTintList(ColorStateList.valueOf(ACCENT));keep.setMinHeight(dp(56));keep.setChecked(selected[i]);keep.setEnabled(!busy);frame.addView(keep);
             keep.setOnCheckedChangeListener((v,on)->{if(busy)return;GalleryView.tick(v);selected[i]=on;refresh();});
             view.setContentView(frame);
             Window w=view.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new ColorDrawable(Color.BLACK));}
+            view.setOnDismissListener(d->video.stop());
             view.show();
-            String entry=data.items.get(i).image;
-            int maxW=a.getResources().getDisplayMetrics().widthPixels, maxH=a.getResources().getDisplayMetrics().heightPixels;
+            String entry=data.items.get(i).image;video.load(zip,data.items.get(i).video,worker);
             if(!submit(()->{
-                Bitmap b=closed?null:decode(entry,maxW,maxH);
-                ui.post(()->{if(!view.isShowing())return;if(b==null)status.setText(R.string.image_failed);else{image.setImageBitmap(b);status.setVisibility(View.GONE);}});
+                Drawable b=closed?null:GalleryView.full(a,zip,entry);
+                ui.post(()->{if(!view.isShowing())return;if(b==null)status.setText(R.string.image_failed);else{image.setImageDrawable(b);status.setVisibility(View.GONE);}});
             }))view.dismiss();
         }
 
@@ -527,11 +589,11 @@ final class ExportReview {
             if(!technical)note.setVisibility(View.GONE);
             else{
                 note.setVisibility(View.VISIBLE);
-                note.setText(n<total?str(R.string.trees_some)
+                note.setText((n<total?str(R.string.trees_some)
                     :data.failed?str(R.string.trees_failed)
                     :data.route==null?str(R.string.trees_no_route)
                     :data.routeTruncated?str(R.string.trees_prefix,prefix(data))
-                    :str(R.string.trees_all));
+                    :str(R.string.trees_all))+(data.log==null?"":" "+str(R.string.trees_log)));
             }
             boolean ready=n>0&&!busy;
             export.setEnabled(ready);export.setAlpha(ready?1f:.55f);
@@ -543,7 +605,8 @@ final class ExportReview {
             int n=count(selected);
             String message=str(R.string.export_warning);
             if(data.failed)message+="\n\n"+str(R.string.export_partial);
-            if(technical)message+="\n\n"+str(R.string.export_warning_trees);
+            if(data.hasVideo(selected))message+="\n\n"+str(R.string.export_warning_video);
+            if(technical)message+="\n\n"+str(R.string.export_warning_trees)+(data.log==null?"":" "+str(R.string.export_warning_log));
             new AlertDialog.Builder(a).setTitle(str(R.string.export_count_question,captures(n))).setMessage(message)
                 .setPositiveButton(R.string.export,(x,y)->build()).setNegativeButton(R.string.review_again,null).show();
         }
@@ -555,6 +618,7 @@ final class ExportReview {
             if(!submit(()->{
                 File out=null;
                 try{
+                    if(cache.getUsableSpace()<size(zip,s,chosen,withTrees)+MIN_FREE_BYTES)throw new IOException(str(R.string.export_no_space));
                     out=File.createTempFile("export-review-",".zip",cache);
                     write(zip,s,chosen,withTrees,out);
                     File done=out;

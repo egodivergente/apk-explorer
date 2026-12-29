@@ -19,8 +19,8 @@ class Evidence:
     def __init__(self, path):
         self.zip = zipfile.ZipFile(path)
         try:
-            if sum(e.file_size for e in self.zip.infolist()) > 60 * 1024 * 1024:
-                raise ValueError("ZIP exceeds 60 MiB")
+            if sum(e.file_size for e in self.zip.infolist()) > 2000 * 1024 * 1024:
+                raise ValueError("ZIP exceeds 2000 MiB")
             self.report = json.loads(self.read("agent.json"))
             if self.report.get("schema") != 2:
                 raise ValueError("Use captures from Explorer 0.2.0 or newer")
@@ -30,7 +30,7 @@ class Evidence:
 
     def read(self, name):
         entry = self.zip.getinfo(name)
-        if entry.file_size > 15 * 1024 * 1024:
+        if entry.file_size > 48 * 1024 * 1024:
             raise ValueError("Evidence entry too large")
         return self.zip.read(entry)
 
@@ -92,7 +92,13 @@ def _compare(a, b, out):
                 or ("route_total_steps" in report and (type(report["route_total_steps"]) is not int or report["route_total_steps"] != len(steps)))
                 or ("total_steps" in route and (type(route["total_steps"]) is not int or route["total_steps"] != len(steps))))
     route_incomplete = incomplete_route(ar, steps_a) or incomplete_route(br, steps_b)
-    environment_equal = ar.get("environment") == br.get("environment")
+    def drawn(report):
+        # Captures without render_density_dpi were drawn at the density they state.
+        environment = report.get("environment")
+        if not isinstance(environment, dict) or "density_dpi" not in environment:
+            return environment
+        return {"render_density_dpi": environment["density_dpi"], **environment}
+    environment_equal = drawn(ar) == drawn(br)
     report = {"schema": 1, "package": ar["package"], "environment_equal": environment_equal,
               "route_incomplete": route_incomplete,
               "before_version": ar.get("app_version"), "after_version": br.get("app_version"),

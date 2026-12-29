@@ -12,6 +12,10 @@ public final class AuditReport {
         public double avgSettleMs, maxSettleMs; public int settleSamples;
         /** Manual observation: captures the person asked for and how many were refused (app not visible, repeated…). */
         public int captureRequests, captureRejected;
+        /** Screen id to its video, in the archive. */
+        public final Map<String, String> videos = new HashMap<>();
+        /** What was done and what followed (interactions.json), or null. */
+        public org.json.JSONObject interactions;
     }
 
     public static boolean observe(Meta meta) { return "observe".equals(meta.mode); }
@@ -63,14 +67,14 @@ public final class AuditReport {
         s.append(Txt.t("- Versión de la app: ","- App version: ")).append(meta.appVersion).append("\n");
         s.append(Txt.t("- Dispositivo: ","- Device: ")).append(meta.device).append("\n");
         s.append(Txt.t("- Resultado: **", "- Result: **")).append(result(meta.status)).append("**\n");
-        s.append(Txt.t("- Modo: ","- Mode: ")).append(observe(meta) ? Txt.t("observación manual de la pantalla principal (sin pulsar nada)", "manual observation of the main screen (nothing is pressed)") : meta.mode.equals("replay") ? Txt.t("repetición de recorrido", "repeated run") : Txt.t("exploración automática en pantalla virtual", "automatic exploration on a virtual display")).append("\n");
+        s.append(Txt.t("- Modo: ","- Mode: ")).append(observe(meta) ? Txt.t("observación manual de la pantalla principal (sin pulsar nada; solo se desplaza al pedir una captura larga)", "manual observation of the main screen (nothing is pressed; it only scrolls when a long capture is asked for)") : meta.mode.equals("replay") ? Txt.t("repetición de recorrido", "repeated run") : Txt.t("exploración automática en pantalla virtual", "automatic exploration on a virtual display")).append("\n");
         s.append(Txt.t("- Motivo de fin: ","- Reason it ended: ")).append(terminalReason(meta.status, meta.stopReason)).append("\n");
         s.append(Txt.t("- Duración: ","- Duration: ")).append(String.format(Locale.ROOT, "%.1f s", meta.durationMs / 1000.0)).append(meta.resumed ? Txt.t(" (sesión reanudada)", " (resumed session)") : "").append("\n\n");
 
         s.append(Txt.t("## Resumen\n\n| Métrica | Valor |\n|---|---|\n", "## Summary\n\n| Metric | Value |\n|---|---|\n"));
         s.append(Txt.t("| Pantallas distintas encontradas | ","| Different screens found | ")).append(m.screens.size()).append(" |\n");
-        s.append(Txt.t("| Capturas guardadas (todas con información nueva) | ","| Captures saved (all with new information) | ")).append(m.capturedCount()).append(" |\n");
-        s.append(Txt.t("| Observaciones repetidas descartadas (sin captura) | ","| Repeated observations discarded (no capture) | ")).append(m.duplicateObservations).append(" |\n");
+        s.append(observe(meta) ? Txt.t("| Capturas guardadas (una por petición, aunque se repitan) | ","| Captures saved (one per request, even if repeated) | ") : Txt.t("| Capturas guardadas (todas con información nueva) | ","| Captures saved (all with new information) | ")).append(m.capturedCount()).append(" |\n");
+        if (!observe(meta)) s.append(Txt.t("| Observaciones repetidas descartadas (sin captura) | ","| Repeated observations discarded (no capture) | ")).append(m.duplicateObservations).append(" |\n");
         if (observe(meta)) s.append(Txt.t("| Capturas pedidas / rechazadas | ","| Captures requested / refused | ")).append(meta.captureRequests).append(" / ").append(meta.captureRejected).append(" |\n");
         else s.append(Txt.t("| Acciones realizadas | ","| Actions performed | ")).append(m.actionsDone).append(" (").append(m.navigationActions).append(Txt.t(" de desplazamiento) |\n"," to move around) |\n"));
         if (!observe(meta)) {
@@ -91,7 +95,7 @@ public final class AuditReport {
             for (ExplorationModel.Screen x : e.getValue()) {
                 s.append("- **").append(x.id).append("** «").append(x.title).append(Txt.t("» · nivel ","» · level ")).append(x.depth)
                         .append(" · ").append(x.visits).append(x.visits == 1 ? Txt.t(" visita", " visit") : Txt.t(" visitas", " visits"))
-                        .append(x.captured ? " · `" + x.image + "`" : Txt.t(" · sin captura"," · no capture")).append("\n");
+                        .append(x.captured ? " · `" + (meta.videos.containsKey(x.id) ? meta.videos.get(x.id) : x.image) + "`" : Txt.t(" · sin captura"," · no capture")).append("\n");
                 s.append(Txt.t("  - Ruta: ","  - Route: ")).append(String.join(" › ", m.routeTo(x))).append("\n");
                 if (observe(meta)) continue;
                 int done = 0, pending = 0, skipped = 0;
@@ -112,17 +116,18 @@ public final class AuditReport {
             List<String> v = e.getValue();
             s.append(String.join("; ", v.subList(0, Math.min(8, v.size())))).append(v.size() > 8 ? "; … " + (v.size() - 8) + Txt.t(" más", " more") : "").append("\n");
         }
-        s.append(Txt.t("- **Observaciones repetidas**: ","- **Repeated observations**: ")).append(m.duplicateObservations).append(Txt.t(" veces se volvió a una pantalla ya capturada y no se guardó otra imagen.\n"," times it returned to a screen already captured and no other image was saved.\n"));
+        if (!observe(meta)) s.append(Txt.t("- **Observaciones repetidas**: ","- **Repeated observations**: ")).append(m.duplicateObservations).append(Txt.t(" veces se volvió a una pantalla ya capturada y no se guardó otra imagen.\n"," times it returned to a screen already captured and no other image was saved.\n"));
 
         s.append(Txt.t("\n## Errores y avisos\n\n","\n## Errors and warnings\n\n"));
         boolean any = false;
         for (ExplorationModel.Event e : m.events) { any = true; s.append("- [").append(e.type).append(Txt.t("] paso ","] step ")).append(e.step).append(e.screen.isEmpty() ? "" : " (" + e.screen + ")").append(": ").append(e.message).append("\n"); }
         if (!any) s.append(Txt.t("Sin errores ni avisos.\n","No errors or warnings.\n"));
 
+        s.append(InteractionReport.markdown(meta.interactions));
         s.append(Txt.t("\n## Rutas visitadas\n\n","\n## Path followed\n\n")).append(String.join(" → ", m.visitedPath.subList(0, Math.min(m.visitedPath.size(), 80)))).append(m.visitedPath.size() > 80 ? " → …" : "").append("\n");
         s.append(Txt.t("\n## Cobertura\n\n","\n## Coverage\n\n"));
         if (observe(meta)) {
-            s.append(Txt.t("La cobertura es parcial: solo contiene las pantallas que se pidió capturar mientras la app estaba visible. El motor no abrió, reinició ni pulsó nada. ","Coverage is partial: it only contains the screens someone asked to capture while the app was visible. The engine opened, restarted and pressed nothing. "));
+            s.append(Txt.t("La cobertura es parcial: solo contiene las pantallas que se pidió capturar mientras la app estaba visible. El motor no abrió, reinició ni pulsó nada; en las capturas largas solo desplazó el contenido. ","Coverage is partial: it only contains the screens someone asked to capture while the app was visible. The engine opened, restarted and pressed nothing; in long captures it only scrolled the content. "));
             s.append(Txt.t("Los campos de texto, contraseñas y ventanas ajenas sobre la app aparecen tapados; las ventanas protegidas de la app pueden salir en negro.\n","Text fields, passwords and windows of other apps on top are covered; protected windows of the app may come out black.\n"));
         } else {
             s.append(Txt.t("La cobertura es parcial por diseño: no se pulsan acciones sensibles, campos de texto, interruptores de ajustes ni elementos repetidos de listas. ","Coverage is partial by design: sensitive actions, text fields, setting switches and repeated list items are never pressed. "));
@@ -140,14 +145,14 @@ public final class AuditReport {
 
     public static String html(ExplorationModel m, Meta meta) {
         StringBuilder h = new StringBuilder("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>APK Explorer</title><style>body{background:#171a20;color:#e8e9f0;font:15px sans-serif;padding:20px}img{max-width:100%;max-height:70vh;border-radius:14px}article{display:inline-block;vertical-align:top;width:230px;margin:10px}h2{font-size:15px;margin:6px 0}a{color:#d9b98a}small{color:#a3a9b4}</style><h1>APK Explorer</h1><p>");
-        h.append(ActionPolicy.html(meta.pkg)).append(" · ").append(ActionPolicy.html(result(meta.status))).append(" · ").append(Txt.captures(m.capturedCount())).append(" · ").append(m.duplicateObservations).append(Txt.t(" repeticiones descartadas · ver REPORT.md</p>", " repeats discarded · see REPORT.md</p>"));
+        h.append(ActionPolicy.html(meta.pkg)).append(" · ").append(ActionPolicy.html(result(meta.status))).append(" · ").append(Txt.captures(m.capturedCount())).append(observe(meta) ? "" : " · " + m.duplicateObservations + Txt.t(" repeticiones descartadas", " repeats discarded")).append(Txt.t(" · ver REPORT.md</p>", " · see REPORT.md</p>"));
         Map<String, List<ExplorationModel.Screen>> bySection = new LinkedHashMap<>();
         for (ExplorationModel.Screen x : m.screens.values()) if (x.captured) bySection.computeIfAbsent(x.section.isEmpty() ? "general" : x.section, k -> new ArrayList<>()).add(x);
         for (Map.Entry<String, List<ExplorationModel.Screen>> e : bySection.entrySet()) {
             h.append("<h2>").append(ActionPolicy.html(e.getKey())).append("</h2>");
             for (ExplorationModel.Screen x : e.getValue())
                 h.append("<article><a href='").append(ActionPolicy.html(x.image)).append("'><img src='").append(ActionPolicy.html(x.image)).append("'></a><h2>")
-                        .append(ActionPolicy.html(x.id + " · " + x.title)).append("</h2><small>").append(ActionPolicy.html(String.join(" › ", m.routeTo(x)))).append("</small></article>");
+                        .append(ActionPolicy.html(x.id + " · " + x.title)).append("</h2><small>").append(ActionPolicy.html(String.join(" › ", m.routeTo(x)))).append("</small>").append(meta.videos.containsKey(x.id) ? "<p><a href='" + ActionPolicy.html(meta.videos.get(x.id)) + "'>" + Txt.t("Ver vídeo","Watch video") + "</a></p>" : "").append("</article>");
         }
         return h.toString();
     }

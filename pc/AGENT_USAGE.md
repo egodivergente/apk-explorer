@@ -16,6 +16,13 @@ Si el móvil no tiene esa versión, `--inspect` usa el explorador antiguo del
 PC, que toca la pantalla física, y lo avisa por `stderr`; `--legacy-engine` lo fuerza.
 El manifiesto dice cuál se usó en `engine`: `native` o `legacy`.
 
+## Auditoría completa y arreglos
+
+`python pc/audit.py run|show|compare|verify|locate|prepare --json` audita, enseña cada incidencia
+con sus pasos y pruebas, busca su sitio en el código y dice si se arregló. `prepare` solo crea una
+rama aparte y exige `--allow-changes`, que da el dueño del proyecto: no lo añadas por tu cuenta.
+Tampoco `--allow`, `--test-device`, `--no-private-data`, `--confirm` ni `--accept-cost`. Guía: [AUDITS.md](../AUDITS.md).
+
 ## Auditoría antes/después
 
 Usa una referencia exportada por la app Android o por `export` del servidor MCP.
@@ -99,9 +106,26 @@ Con el motor nativo, `stdout` es un único objeto JSON (`manifest.json` en la ca
 `screens` con la imagen, su `ui_tree`, título, sección y camino; `coverage` con capturas,
 acciones, acciones pendientes y motivo de parada; `status` del motor (`finished_partial`,
 `finished_complete`, `external_boundary`, `stopped` o `error`). Junto a las capturas quedan
-`agent.json`, `REPORT.md`, `AUDIT.md`, `route.json` y `session.zip`, el mismo ZIP que exporta
-la app. Salida 0 con capturas, 2 sin ninguna y 1 ante error. `--max-states` limita las
-capturas (hasta 40); el motor se para a los 8 minutos o a las 160 acciones.
+`agent.json`, `REPORT.md`, `AUDIT.md`, `route.json`, `interactions.json` y `session.zip`, el mismo
+ZIP que exporta la app. Salida 0 con capturas, 2 sin ninguna y 1 ante error. `--max-states` limita las
+capturas, cualquier entero desde 1; el motor se para justo ahí, al agotar lo que puede explorar
+o tras 8 minutos o 160 acciones seguidas sin una pantalla nueva.
+
+`interactions.json` (schema 1) dice qué se hizo y qué se vio después, en orden:
+
+- `interactions`: `action` (`pulsar`, `pulsacion_larga`, `desplazar`, `atras`, `reiniciar`, `cambio`),
+  `origin` (`usuario`, `motor`, `disparador`, `desconocido`), `control`, estados `from` y `to`, `outcome`
+  y tiempos en ms desde el inicio de la sesión.
+- `outcome`: `navegacion`, `dialogo_panel`, `seleccion`, `contenido`, `scroll`, `error`, `salida_app`,
+  `sin_cambio_visible` (con `observed_ms`, cuánto se miró) o `indeterminado` (con `reason`).
+- `states`: resumen de cada pantalla, con `image` y `xml` si hay captura suya.
+- `control.point` es el centro del control, con `estimated: true`: el punto exacto del dedo no se conoce.
+- `coverage.complete` es siempre `false`. En sesiones manuales solo constan los toques que la app
+  comunica a Android; con `taps_exposed: false` no comunicó ninguno, y los cambios vistos salen como
+  `cambio` de origen `desconocido`.
+
+La relación entre acción y resultado es de tiempo. `sin_cambio_visible` y `error` son candidatos a
+revisar, no fallos probados. Un ZIP exportado sin datos técnicos no lleva este archivo.
 
 Con el motor antiguo:
 

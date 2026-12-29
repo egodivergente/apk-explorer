@@ -18,7 +18,7 @@ Before the first run, tell the person in one sentence that it uses the installed
 
 ## 2. Capture
 
-- **Automatic:** `explore(package, max_screens)`. Use 12 screens for a first look, 20 for a full review. Then `status(session_id, wait_seconds=50)` until `state` is `finished` or `error`.
+- **Automatic:** `explore(package, max_screens)`. `max_screens` is any whole number from 1 up: 12 for a first look, 40 or more for a full review. Then `status(session_id, wait_seconds=50)` until `state` is `finished` or `error`.
 - **By hand:** when a login, a payment or a form stands in the way, use `observe(package)`: the person moves through the app and you call `capture` on each screen they want.
 
 One session at a time per phone. If it is busy, wait or ask; do not stop a session you did not start.
@@ -27,6 +27,10 @@ One session at a time per phone. If it is busy, wait or ask; do not stop a sessi
 
 1. `get_overview`, all its pages: consistency between screens, which ones stand out, which repeat.
 2. `get_screen` for each distinct screen, and always for one you will criticise. Its text part has each control with bounds and size in dp.
+
+**Beyond the look:** `start_audit` runs the same route and also measures it. Use it when the person asks for a full audit, performance, errors or to reproduce a problem. Then `get_audit` (`summary`, then `issues`) gives candidates with steps, evidence, confidence and limits: open the capture of each one you will report, and drop what the image does not support. `get_audit` says what could not be measured; do not fill it in.
+
+If you have the exported files, "Acciones y resultados" / "Actions and results" in `REPORT.md` lists what was tapped and what was seen next (`interactions.json` has the detail). Use it to find controls that seem to do nothing. `sin_cambio_visible` and `error` are candidates, not proven failures, and `indeterminado` says nothing either way.
 
 Never judge a screen from its title or its tree alone. A black, empty or foreign screen counts as not reviewed. Fields painted black are the tool's masking, not a defect of the app.
 
@@ -60,9 +64,13 @@ Say when it is a matter of taste. End with the coverage: how many screens you sa
 
 ## 5. Check a change
 
-Keep the `session_id` of the first run. When the new build is installed, call `replay(reference_session_id)` and wait with `status`. Compare the same numbers in both sessions with `get_screen`, and say for each finding: fixed, still there or not seen this time. Look also for something that broke. Data may have changed between runs, so do not take a different text for a design change.
+Keep the `session_id` of the first run. When the new build is installed, call `replay(reference_session_id)` and wait with `status`. Compare the same numbers in both sessions with `get_screen`, and say for each finding: fixed, still there or not seen this time. Look also for something that broke. If the first run was an audit, use `start_audit(mode="replay", reference_session_id)` and `compare_audits(before, after)`; `sin_comprobar` means the place was not visited again, so it is not fixed. Data may have changed between runs, so do not take a different text for a design change.
 
 If the two routes part ways, say from which step on they cannot be compared.
+
+## 6. Fix, only if asked
+
+With the source code and the person's explicit permission: find the place, change it on a separate branch, build it the project's way and ask the person to install it. Then repeat the audit and answer with `compare_audits(before, after, issue_id)`. Do not merge, publish or change third-party code.
 
 ## Care
 

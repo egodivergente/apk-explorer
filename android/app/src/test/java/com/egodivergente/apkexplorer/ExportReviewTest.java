@@ -137,6 +137,8 @@ public class ExportReviewTest {
         try(ZipFile z=new ZipFile(notPng)){ExportReview.inspect(z);fail();}catch(IOException expected){}
         File huge=source(null,new String[]{IMAGES[0]},new byte[][]{png(5000,5000,1)});
         try(ZipFile z=new ZipFile(huge)){ExportReview.inspect(z);fail();}catch(IOException expected){}
+        File endless=source(null,new String[]{IMAGES[0]},new byte[][]{png(1200,40000,1)});
+        try(ZipFile z=new ZipFile(endless)){ExportReview.inspect(z);fail();}catch(IOException expected){}
     }
 
     @Test public void unknownOrOldCapturesAreRejected()throws Exception{
@@ -178,7 +180,7 @@ public class ExportReviewTest {
         String[] names={"screens/"+slug+"/12345-"+title+".png","screens/x/001-y.png"};
         Map<String,byte[]> out=export(source(null,names,null),new boolean[]{true,true},false);
         assertTrue(out.containsKey("screen-0002.png"));
-        for(String bad:new String[]{"screens/"+slug+"5/001-x.png","screens/x/001-"+title+"7.png","screens/x/123456-y.png","screens/x/01-y.png"}){
+        for(String bad:new String[]{"screens/"+slug+"5/001-x.png","screens/x/001-"+title+"7.png","screens/x/1234567-y.png","screens/x/01-y.png"}){
             try(ZipFile z=new ZipFile(source(null,new String[]{bad},null))){ExportReview.inspect(z);fail("accepted "+bad);}catch(IOException expected){}
         }
     }
@@ -241,7 +243,7 @@ public class ExportReviewTest {
     }
 
     private static JSONObject prefix160(boolean marker)throws JSONException{
-        JSONArray steps=new JSONArray();for(int i=0;i<ActionPolicy.MAX_ROUTE_STEPS;i++)steps.put(new JSONObject().put("kind","back"));
+        JSONArray steps=new JSONArray();for(int i=0;i<ArchiveValidator.LEGACY_ROUTE_STEPS;i++)steps.put(new JSONObject().put("kind","back"));
         JSONObject r=new JSONObject().put("schema",1).put("package","com.example.app").put("steps",steps);
         if(marker)r.put("truncated",true).put("total_steps",230);
         return r;

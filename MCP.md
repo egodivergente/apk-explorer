@@ -55,7 +55,7 @@ Comprueba la conexión antes de configurar el agente:
 python pc/apk_explorer_mcp.py --check
 ```
 
-Responde con el móvil, la versión, qué apps se pueden explorar y las 13 herramientas.
+Responde con el móvil, la versión, qué apps se pueden explorar y las 16 herramientas.
 
 **Claude Code:**
 
@@ -135,10 +135,21 @@ Esto frena un error del agente o una instrucción inyectada en lo que lee. No pr
 | `get_screen` | Una captura como imagen (JPEG o PNG, tamaño máximo opcional) y sus controles y textos con límites en px y tamaño en dp. |
 | `get_overview` | Hasta 9 capturas numeradas en una sola imagen. |
 | `replay` | Repite un recorrido terminado sobre la versión instalada ahora, para comparar antes y después: con el `session_id` de referencia o con el `agent.json` de un ZIP exportado. |
+| `start_audit`, `get_audit`, `compare_audits` | [Auditoría completa](#auditoría-completa): incidencias, medidas y comparación. |
 | `export` | ZIP de la sesión en el móvil, con el mismo formato que la app, listo para `adb pull`. |
 | `list_sessions`, `delete_session` | Sesiones guardadas y borrado. |
 
 Flujo típico: `list_apps`, `explore`, `status` con `wait_seconds=50` hasta que termine, `get_overview` y `get_screen` en las que interesen. Para comparar tras un cambio: instala la nueva versión, `replay` con el `session_id` de referencia, exporta las dos sesiones y compáralas con [`pc/visual_audit.py`](pc/AGENT_USAGE.md).
+
+## Auditoría completa
+
+Un recorrido que además mide y analiza. Qué mide y sus límites, en [AUDITS.md](AUDITS.md).
+
+- **`start_audit`**: `mode` `explore` pulsa solo, con las mismas reglas que `explore`, y admite `max_captures`; `observe` es para que navegues tú, sin máximo; `replay` repite una sesión o el `agent.json` de un ZIP, y con `rounds` la repite varias veces para ver si la memoria crece. Se sigue con `status`.
+- **`get_audit`**: el resumen (`summary`), las incidencias (`issues`, con filtro por severidad, área o identificador) o cada archivo técnico.
+- **`compare_audits`**: qué es nuevo, qué sigue y qué se resolvió. Con `issue_id` responde solo por una. `sin_comprobar` significa que no se volvió a pasar por ese sitio, no que esté arreglado.
+
+El ciclo de un arreglo, si el agente tiene el código y tu permiso para cambiarlo: `start_audit`; `get_audit` de la incidencia, con sus pasos y pruebas; buscar el sitio en el código; arreglarlo en una rama aparte; instalar la nueva compilación; `start_audit` con `replay` sobre la primera sesión, y `compare_audits` con su `issue_id`. Este servidor no toca código, no instala y no publica. `pc/audit.py locate` y `prepare` ayudan con la búsqueda y la rama.
 
 ## Privacidad y límites
 
@@ -148,7 +159,7 @@ Flujo típico: `list_apps`, `explore`, `status` con `wait_seconds=50` hasta que 
 - `explore` y `replay` funcionan con la pantalla del móvil apagada, porque el recorrido va en una pantalla virtual. Si la app que se audita está abierta en la pantalla principal, no empiezan. `observe` necesita la pantalla encendida y a la persona delante.
 - Las sesiones de los agentes van en `/data/local/tmp/apk-explorer-agent/`, aparte de las de la app y de las de `explorer.py`. Se guardan las 10 últimas; `delete_session` borra una.
 - Arranca el servidor siempre de la misma forma (ADB, o `rish` sin root): con root, sus carpetas pueden quedar fuera del alcance de ADB.
-- Cada recorrido se detiene a los 8 minutos o a las 160 acciones, y hasta 20 capturas por sesión. La cobertura siempre es parcial.
+- `max_screens` admite cualquier número entero desde 1: el recorrido se para justo ahí, cuando no queda nada que explorar o tras 8 minutos o 160 acciones seguidas sin una pantalla nueva. La sesión manual (`observe`) no tiene máximo. La cobertura siempre es parcial.
 
 ## Sin MCP
 

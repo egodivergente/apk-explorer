@@ -54,15 +54,24 @@ Sin esto, la revisión se queda en la pantalla que pide Shizuku.
 
 ### `specialUse`: los controles de la sesión
 
-- **Caso de uso**: controles en la notificación para una inspección que la persona ha iniciado.
-- **Qué hace**: mientras dura la sesión, la notificación permite capturar la pantalla actual y detener la inspección sin volver a APK Explorer. Empieza cuando la persona pulsa el botón y termina con la sesión. Ningún otro tipo de servicio describe estos controles.
+- **Caso de uso**: controles, en la notificación y en un botón flotante opcional, para una inspección que la persona ha iniciado.
+- **Qué hace**: mientras dura la sesión, la notificación y el botón flotante permiten capturar la pantalla actual y detener la inspección sin volver a APK Explorer. Empieza cuando la persona pulsa el botón y termina con la sesión. Ningún otro tipo de servicio describe estos controles.
 - **Si se aplaza**: la persona ya está en la otra app y no tendría con qué capturar.
 - **Si se interrumpe**: la sesión sigue sin una forma visible de detenerla.
 - **Vídeo**: <https://egodivergente.com/apk-explorer/play/controles.mp4>
 
 La misma respuesta en inglés:
 
-> Notification controls for an inspection the user has started. While the session lasts, the notification lets the user capture the current screen and stop the inspection without going back to APK Explorer. It starts when the user taps the button and ends with the session. No other service type describes these controls. *If deferred*, the user is already in the other app and has nothing to capture with. *If interrupted*, the session goes on with no visible way to stop it.
+> Controls, in the notification and in an optional floating button, for an inspection the user has started. While the session lasts, they let the user capture the current screen and stop the inspection without going back to APK Explorer. It starts when the user taps the button and ends with the session. No other service type describes these controls. *If deferred*, the user is already in the other app and has nothing to capture with. *If interrupted*, the session goes on with no visible way to stop it.
+
+### `mediaProjection`: el vídeo que pide la persona
+
+- **Caso de uso**: grabar un vídeo corto, sin sonido, de la app que la persona está inspeccionando.
+- **Qué hace**: empieza al tocar tres veces el botón flotante, después de que Android pida permiso y la persona elija la app. Se ve «REC» con la duración. Termina con un toque, a los 3 minutos o al acabar la sesión. El tipo solo se usa mientras dura la grabación.
+- **Si se aplaza**: se pierde lo que la persona quería grabar.
+- **Si se interrumpe**: el vídeo se detiene y se guarda hasta ahí.
+
+Falta grabar el vídeo de demostración que pide Play para este tipo.
 
 ## Publicar una versión
 

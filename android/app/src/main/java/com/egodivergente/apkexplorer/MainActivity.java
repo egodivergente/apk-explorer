@@ -18,14 +18,19 @@ import rikka.shizuku.Shizuku;
 /** Owns the state and every privileged or storage operation; ExplorerUi only draws it. */
 public final class MainActivity extends Activity {
     private static final String SHIZUKU="moe.shizuku.privileged.api";
-    private static final int ASK_SHIZUKU=1, PICK_DESTINATION=20, ASK_NOTIFICATIONS=42;
+    private static final int ASK_SHIZUKU=1, PICK_DESTINATION=20, ASK_OVERLAY=21, ASK_NOTIFICATIONS=42;
 
     private final ExplorerUi.State s=new ExplorerUi.State();
     private volatile IExplorer service;
+    /** Shizuku keeps an engine of the same version alive across updates, so it moves whenever the engine or its interface does. */
+    private static final int ENGINE_VERSION=BuildConfig.VERSION_CODE*100+3;
     private ExplorerUi screen;
     private SessionStore store;
     private String drawnPage="", engineMessage="", finishedId="", currentSession="", pendingArchiveId="", pendingMode="";
-    private int statusFailures;
+    /** An audit about to start, or under way: which session it goes through again or is compared with, and how many rounds. */
+    private String auditOf="";
+    private int statusFailures, rounds=1;
+    private boolean auditing;
     private boolean connecting, destroyed, backTaken;
     private volatile boolean pollBusy, collecting;
     private File exportFile;
@@ -35,7 +40,7 @@ public final class MainActivity extends Activity {
     private final OnBackInvokedCallback toExplore=()->go("explore");
 
     // ---------- link with Shizuku ----------
-    private final Shizuku.UserServiceArgs serviceArgs=new Shizuku.UserServiceArgs(new ComponentName(BuildConfig.APPLICATION_ID,ExplorerService.class.getName())).daemon(false).processNameSuffix("engine").version(BuildConfig.VERSION_CODE);
+    private final Shizuku.UserServiceArgs serviceArgs=new Shizuku.UserServiceArgs(new ComponentName(BuildConfig.APPLICATION_ID,ExplorerService.class.getName())).daemon(false).processNameSuffix("engine").version(ENGINE_VERSION);
     private final ServiceConnection connection=new ServiceConnection(){
         public void onServiceConnected(ComponentName name,IBinder binder){
             if(destroyed)return;
@@ -85,11 +90,12 @@ public final class MainActivity extends Activity {
         Shizuku.addRequestPermissionResultListener(permission);
         store=SessionStore.forFiles(getFilesDir());
         s.pkg=getPreferences(0).getString("package","");if(!s.pkg.isEmpty()&&!installed(s.pkg))s.pkg="";
-        s.limit=getPreferences(0).getInt("limit",12);
-        if(state!=null){s.page=state.getString("page","explore");pendingArchiveId=state.getString("archive","");finishedId=state.getString("finished","");pendingMode=state.getString("pending","");exportFile=exportTemp(state.getString("export",""));}
+        s.limit=CaptureLimit.stored(getPreferences(0).getInt("limit",CaptureLimit.INITIAL));
+        if(state!=null){s.page=state.getString("page","explore");pendingArchiveId=state.getString("archive","");finishedId=state.getString("finished","");pendingMode=state.getString("pending","");auditing=state.getBoolean("auditing");auditOf=state.getString("audit_of","");rounds=state.getInt("rounds",1);exportFile=exportTemp(state.getString("export",""));}
         home();
         final String restoreId=pendingArchiveId;
         io.execute(()->{
+            if(!CaptureControlsService.alive&&!CaptureControlsService.saving){File[] left=getCacheDir().listFiles((dir,name)->temporaryVideo(name));if(left!=null)for(File f:left)f.delete();}
             String problem="";
             try{store.migrateLegacy();}catch(Exception e){problem=getString(R.string.legacy_failed);}
             File restored=store.byId(restoreId),latest=restored!=null?restored:store.latest(),ref=store.reference();String failed=problem;
@@ -101,7 +107,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();if(s.archive==null&&CaptureControlsService.savedArchive!=null)s.archive=CaptureControlsService.savedArchive;home();}
     @Override protected void onSaveInstanceState(Bundle state){
         state.putString("page",s.page);state.putString("archive",s.archive==null?pendingArchiveId:s.archive.getName().replace(".zip",""));
-        state.putString("finished",finishedId);state.putString("pending",pendingMode);state.putString("export",exportFile==null?"":exportFile.getName());super.onSaveInstanceState(state);
+        state.putString("finished",finishedId);state.putString("pending",pendingMode);state.putBoolean("auditing",auditing);state.putString("audit_of",auditOf);state.putInt("rounds",rounds);state.putString("export",exportFile==null?"":exportFile.getName());super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy(){destroyed=true;handler.removeCallbacksAndMessages(null);Shizuku.removeRequestPermissionResultListener(permission);Shizuku.removeBinderReceivedListener(started);io.shutdown();super.onDestroy();}
 
@@ -111,7 +117,7 @@ public final class MainActivity extends Activity {
     // ---------- drawing ----------
     private void home(){
         if(destroyed)return;
-        refreshLink();
+        refreshLink();s.floating=canFloat();s.declined=!s.floating&&getPreferences(0).getBoolean("notification_only",false);
         s.scroll=screen!=null&&s.page.equals(drawnPage)?screen.scrollY():0;drawnPage=s.page;
         screen=new ExplorerUi(this,s,events);screen.render();
         boolean away=!s.page.equals("explore");
@@ -130,21 +136,65 @@ public final class MainActivity extends Activity {
     private final ExplorerUi.Events events=new ExplorerUi.Events(){
         public void navigate(String page){go(page);}
         public void choose(String pkg){s.pkg=pkg;getPreferences(0).edit().putString("package",pkg).apply();home();}
-        public void limit(int n){s.limit=n;getPreferences(0).edit().putInt("limit",n).apply();home();}
+        public void limit(int n){s.limit=n;getPreferences(0).edit().putInt("limit",n).apply();}
         public void connect(){MainActivity.this.connect();}
-        public void start(boolean manual){begin(manual?"observe":"explore");}
-        public void repeat(){begin("replay");}
-        public void stop(){s.message=getString(R.string.stopping);screen.setStatus(s.message);IExplorer e=service;new Thread(()->{try{if(e!=null)e.stop();}catch(Exception ex){showMessage(ex.getMessage());}},"stop-inspection").start();}
+        public void start(boolean manual){plain();begin(manual?"observe":"explore");}
+        public void repeat(){plain();begin("replay");}
+        public void stop(){s.message=getString(R.string.stopping);screen.setStatus(s.message);
+            // Through the service whenever it is there, so its button and its notification go at once.
+            if(CaptureControlsService.alive)try{startService(new Intent(MainActivity.this,CaptureControlsService.class).setAction(CaptureControlsService.STOP));return;}catch(IllegalStateException ignored){}
+            stopEngine(service);
+        }
+        public void floating(){pendingMode="";askOverlay();}
         public void gallery(){if(s.archive!=null)GalleryView.show(MainActivity.this,s.archive);}
         public void retrieve(){retrieveLatest();}
         public void export(boolean before){reviewExport(before?s.reference:s.archive);}
         public void save(){saveReference();}
         public void history(){showHistory();}
         public void compare(){if(s.reference!=null&&s.archive!=null&&!s.reference.equals(s.archive))ComparisonView.show(MainActivity.this,s.reference,s.archive);else showMessage(getString(R.string.compare_needs_after));}
-        public void resume(){confirmAutomatic("resume");}
+        public void resume(){plain();confirmAutomatic("resume");}
         public void wipe(){deleteEverything();}
         public SessionStore.Session session(File file){return store.session(file);}
+        public void audit(String scope,int count){if(scope.equals("explore"))limit(count);MainActivity.this.audit(scope,scope.equals("replay")?count:1,scope.equals("replay")?s.reference:null);}
+        public void seeAudit(boolean compare){openAudit(compare);}
+        public void capabilities(String scope,java.util.function.Consumer<String[]> then){
+            final IExplorer e=service;final String chosen=s.pkg;final File ref=s.reference;
+            io.execute(()->{String[] found=null;try{
+                SessionStore.Session x=scope.equals("replay")?store.session(ref):null;
+                if(e!=null)found=AuditLook.able(new JSONArray(e.capabilities(x==null?chosen:x.pkg)));
+            }catch(Exception ex){android.util.Log.w("APKExplorer","capabilities: "+ex);}
+            final String[] said=found;handler.post(()->{if(!destroyed)then.accept(said);});});
+        }
     };
+
+    // ---------- auditing ----------
+    private void plain(){if(s.active)return;auditing=false;auditOf="";rounds=1;}
+    /** @param of session whose steps are done again, or that the new audit will be compared with; null for a first one */
+    private void audit(String mode,int times,File of){
+        if(s.active)return;
+        auditing=true;rounds=times;auditOf=of==null?"":of.getName().replace(".zip","");begin(mode);
+    }
+    private SharedPreferences links(){return getSharedPreferences("audits",0);}
+    /** Remembers what a repeated audit has to be compared with. */
+    private void linked(File archive,JSONObject data){
+        if(archive==null||!auditing||auditOf.isEmpty()||!data.optBoolean("audit"))return;
+        String id=archive.getName().replace(".zip","");if(!id.equals(auditOf))links().edit().putString(id,auditOf).apply();
+        auditing=false;auditOf="";
+    }
+    private void openAudit(boolean compare){
+        final File now=s.archive,ref=s.reference;if(now==null)return;
+        io.execute(()->{
+            File earlier=compare?ref:store.byId(links().getString(now.getName().replace(".zip",""),""));if(earlier==null)earlier=ref;
+            final File base=now.equals(earlier)?null:earlier;
+            handler.post(()->{if(destroyed)return;AuditView.show(this,now,base,compare,new AuditView.Actions(){
+                public void repeat(boolean manual){
+                    if(!manual){audit("replay",1,now);return;}
+                    io.execute(()->{SessionStore.Session x=store.session(now);handler.post(()->{if(destroyed||x==null||s.active)return;if(!installed(x.pkg)){showMessage(getString(R.string.audit_not_installed,appName(x.pkg)));return;}events.choose(x.pkg);audit("observe",1,now);});});
+                }
+                public void export(){reviewExport(now);}
+            });});
+        });
+    }
 
     // ---------- running a session ----------
     private void begin(String mode){
@@ -153,22 +203,42 @@ public final class MainActivity extends Activity {
         if(connecting||collecting||CaptureControlsService.saving||(CaptureControlsService.alive&&!CaptureControlsService.savedSession.equals(currentSession))){showMessage(getString(R.string.wait_saving));return;}
         if(!mode.equals("replay")&&s.pkg.isEmpty())return;
         if(!mode.equals("observe")){confirmAutomatic(mode);return;}
+        if(canFloat()){if(canNotify())startMode(mode);else askNotifications(mode);return;}
+        if(!s.declined){
+            new AlertDialog.Builder(this).setTitle(R.string.overlay_title).setMessage(R.string.overlay_body)
+                .setPositiveButton(R.string.allow,(d,w)->{pendingMode=mode;askOverlay();}).setNegativeButton(R.string.use_notification,(d,w)->{declineOverlay();begin(mode);}).show();
+            return;
+        }
         if(canNotify()){startMode(mode);return;}
         new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_body)
             .setPositiveButton(R.string.allow,(d,w)->askNotifications(mode)).setNegativeButton(R.string.cancel,null).show();
+    }
+    private boolean canFloat(){return Settings.canDrawOverlays(this);}
+    /** Asked once: from then on it captures from the notification, and the menu offers the button again. */
+    private void declineOverlay(){getPreferences(0).edit().putBoolean("notification_only",true).apply();s.declined=true;}
+    private void askOverlay(){
+        try{startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),ASK_OVERLAY);}
+        catch(ActivityNotFoundException e){overlayAnswered();}
+    }
+    /** Back from Android's settings: the session that was about to start goes on, with the button or without it. */
+    private void overlayAnswered(){
+        String mode=pendingMode;pendingMode="";
+        if(!canFloat())declineOverlay();
+        home();
+        if(!mode.isEmpty())begin(mode);
     }
     private void confirmAutomatic(String mode){new AlertDialog.Builder(this).setTitle(R.string.auto_title).setMessage(R.string.auto_body)
         .setPositiveButton(R.string.auto_start,(d,w)->{if(canNotify())startConfirmed(mode);else askNotifications(mode);}).setNegativeButton(R.string.cancel,null).show();}
     private void startConfirmed(String mode){if(mode.equals("resume"))startResume();else startMode(mode);}
     private boolean canNotify(){return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;}
-    /** The notification says what is going on and carries the button to stop it. Only capturing by hand depends on it. */
+    /** The notification says what is going on and carries the button to stop it. Capturing by hand depends on it when there is no floating button. */
     private void askNotifications(String mode){pendingMode=mode;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},ASK_NOTIFICATIONS);}
     @Override public void onRequestPermissionsResult(int request,String[] names,int[] grants){
         super.onRequestPermissionsResult(request,names,grants);
         if(request!=ASK_NOTIFICATIONS)return;
         String mode=pendingMode;pendingMode="";
         if(mode.isEmpty()||grants.length==0)return;
-        if(grants[0]==PackageManager.PERMISSION_GRANTED||!mode.equals("observe")){if(!s.active)startConfirmed(mode);return;}
+        if(grants[0]==PackageManager.PERMISSION_GRANTED||!mode.equals("observe")||canFloat()){if(!s.active)startConfirmed(mode);return;}
         // Android stops asking after two refusals: from then on the only way is the app's settings.
         if(shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){showMessage(getString(R.string.notification_needed));return;}
         new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(R.string.notification_needed)
@@ -176,9 +246,16 @@ public final class MainActivity extends Activity {
     }
     private interface Launch { String run(IExplorer engine)throws Exception; }
     private void startMode(String mode){
-        final String pkg=s.pkg;final int count=s.limit;
+        final String pkg=s.pkg,of=auditOf;final int count=s.limit,times=rounds;final boolean audit=auditing;
         launch(mode,getString(R.string.preparing),e->{
-            if(mode.equals("observe"))return e.startObserve(pkg,count);
+            if(audit){
+                String target=pkg,plan="";
+                if(mode.equals("replay")){File from=store.byId(of);if(from==null)throw new IOException(getString(R.string.no_reference));plan=readReplayRoute(from);target=new JSONObject(plan).optString("package");}
+                String request=AuditRequest.of(target,mode,count,plan,times);
+                if(request.length()>450_000)throw new IOException(getString(R.string.reference_too_long));
+                return e.startAudit(request);
+            }
+            if(mode.equals("observe"))return e.startObserve(pkg);
             if(mode.equals("explore"))return e.start(pkg,count);
             File ref=store.reference();if(ref==null)throw new IOException(getString(R.string.no_reference));
             return e.replay(readReplayRoute(ref));
@@ -195,13 +272,16 @@ public final class MainActivity extends Activity {
         io.execute(()->{try{
             String result=action.run(engine);
             JSONObject data=new JSONObject(engine.statusData());
-            if(!data.optBoolean("running"))throw new IOException(result);
+            if(!data.optBoolean("running"))throw new IOException(result.isEmpty()?data.optString("message"):result);
             handler.post(()->{
-                if(destroyed)return;
+                if(destroyed){stopEngine(engine);return;}
                 CaptureControlsService.engine=engine;CaptureControlsService.lastError="";
-                startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",mode));
+                // Android refuses it when the person has already left the app: without its controls there is no session.
+                try{startForegroundService(new Intent(this,CaptureControlsService.class).putExtra("mode",mode));}
+                catch(IllegalStateException e){stopEngine(engine);s.active=false;home();showMessage(getString(R.string.start_interrupted));return;}
                 updateStatus(data);
-                if(mode.equals("observe"))ready=new AlertDialog.Builder(this).setTitle(R.string.observe_ready_title).setMessage(getString(R.string.observe_ready_body,appName(s.pkg)))
+                if(mode.equals("observe")&&canFloat())openTarget();
+                else if(mode.equals("observe"))ready=new AlertDialog.Builder(this).setTitle(R.string.observe_ready_title).setMessage(getString(R.string.observe_ready_body,appName(s.pkg)))
                     .setPositiveButton(getString(R.string.open_app,appName(s.pkg)),(d,w)->openTarget()).setNegativeButton(R.string.close,null).show();
             });
         }catch(Exception e){
@@ -209,6 +289,7 @@ public final class MainActivity extends Activity {
             handler.post(()->{s.active=false;home();showMessage(e.getMessage());});
         }});
     }
+    private void stopEngine(IExplorer e){if(e!=null)new Thread(()->{try{e.stop();}catch(Exception ex){showMessage(ex.getMessage());}},"stop-inspection").start();}
     private void openTarget(){Intent open=getPackageManager().getLaunchIntentForPackage(s.pkg);if(open!=null)startActivity(open);}
     private String readReplayRoute(File ref)throws Exception {
         JSONObject check=ArchiveValidator.validate(ref);if(!check.optBoolean("ok"))throw new IOException(getString(R.string.reference_invalid));
@@ -216,11 +297,16 @@ public final class MainActivity extends Activity {
         if(!check.optBoolean("route_ok"))throw new IOException(getString(R.string.reference_no_route));
         try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(ref)){
             java.util.zip.ZipEntry entry=zip.getEntry("route.json");if(entry==null)throw new IOException(getString(R.string.reference_no_route));
-            String plan;try(InputStream in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(1000001);if(bytes.length>1000000)throw new IOException(getString(R.string.reference_no_route));plan=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
+            String plan;try(InputStream in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(ActionPolicy.MAX_JSON_BYTES+1);if(bytes.length>ActionPolicy.MAX_JSON_BYTES)throw new IOException(getString(R.string.reference_no_route));plan=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
             JSONObject route=ArchiveValidator.validateRoute(plan);if(!route.optBoolean("ok"))throw new IOException(route.getJSONArray("errors").optString(0,getString(R.string.reference_no_route)));
-            entry=zip.getEntry("agent.json");if(entry==null)return plan;
-            try(InputStream in=zip.getInputStream(entry)){return ActionPolicy.withCaptureSteps(new JSONObject(plan),new JSONObject(new String(in.readNBytes(1000001),java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("states")).toString();}
+            entry=zip.getEntry("agent.json");if(entry==null)return sendable(new JSONObject(plan));
+            try(InputStream in=zip.getInputStream(entry)){return sendable(ActionPolicy.withCaptureSteps(new JSONObject(plan),new JSONObject(new String(in.readNBytes(ActionPolicy.MAX_JSON_BYTES),java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("states")));}
         }
+    }
+
+    /** Android moves at most 1 MB between processes in one go, and text takes two bytes a letter. */
+    private String sendable(JSONObject plan)throws IOException{
+        String text=plan.toString();if(text.length()>450_000)throw new IOException(getString(R.string.reference_too_long));return text;
     }
 
     // ---------- following the engine ----------
@@ -238,14 +324,15 @@ public final class MainActivity extends Activity {
         String id=data.optString("session_id"),state=data.optString("state");currentSession=id;
         boolean was=s.active;s.active=data.optBoolean("running");
         if(!s.active&&ready!=null){ready.dismiss();ready=null;}
-        String next=state.equals("stopping")?getString(R.string.stopping):data.optString("message");
+        boolean review=s.active&&data.optBoolean("analyzing"),turned=review!=s.analyzing;s.analyzing=review;s.audit=s.active&&data.optBoolean("audit");s.target=data.optString("package");
+        String next=state.equals("stopping")&&!review?getString(R.string.stopping):data.optString("message");
         boolean changed=!next.equals(engineMessage);engineMessage=next;
-        if(s.active){s.mode=data.optString("mode",s.mode);if(was&&!changed)return;s.message=next;if(was)screen.setStatus(next);else home();return;}
+        if(s.active){s.mode=data.optString("mode",s.mode);if(was&&!changed&&!turned)return;s.message=next;if(was&&!turned)screen.setStatus(next);else home();return;}
         if(id.isEmpty()){if(was)home();return;}
         if(!id.equals(finishedId)){
             if(id.equals(CaptureControlsService.savedSession)){
                 finishedId=id;s.message=CaptureControlsService.lastError.isEmpty()?next:CaptureControlsService.lastError;
-                if(CaptureControlsService.savedArchive!=null){s.archive=CaptureControlsService.savedArchive;s.page=pageAfter(data);}
+                if(CaptureControlsService.savedArchive!=null){s.archive=CaptureControlsService.savedArchive;linked(s.archive,data);s.page=pageAfter(data);}
                 refreshResume();home();return;
             }
             if(!CaptureControlsService.alive&&!collecting)retrieveLatest();
@@ -253,7 +340,7 @@ public final class MainActivity extends Activity {
         if(was||changed){s.message=next;home();}
     }
     /** A repeated run is made to be compared; any other session is made to be looked at. */
-    private String pageAfter(JSONObject data){return data.optString("mode").equals("replay")&&s.reference!=null?"compare":"results";}
+    private String pageAfter(JSONObject data){return data.optString("mode").equals("replay")&&!data.optBoolean("audit")&&s.reference!=null?"compare":"results";}
     private void refreshResume(){final IExplorer e=service;if(e!=null)io.execute(()->{try{String value=e.resumable();handler.post(()->{if(value.equals(s.resumeInfo))return;s.resumeInfo=value;if(!s.active)home();});}catch(Exception ignored){}});}
     private void retrieveLatest(){
         final IExplorer e=service;if(e==null){showMessage(getString(R.string.retrieve_needs_engine));return;}
@@ -269,7 +356,7 @@ public final class MainActivity extends Activity {
                 try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipe)){found=store.importArchive(in);}
             }
             CaptureControlsService.savedSession=id;CaptureControlsService.savedArchive=found;
-            handler.post(()->{finishedId=id;s.archive=found;s.page=pageAfter(data);home();});
+            handler.post(()->{finishedId=id;s.archive=found;linked(found,data);s.page=pageAfter(data);home();});
         }catch(Exception ex){handler.post(()->finishedId=currentSession);showMessage(ex.getMessage());}finally{collecting=false;}});
     }
 
@@ -297,7 +384,7 @@ public final class MainActivity extends Activity {
     });}
     private void deleteSession(SessionStore.Session x){io.execute(()->{try{
         boolean inUse=store.latestOfKind(x);
-        store.delete(x.file);if(x.file.equals(CaptureControlsService.savedArchive))CaptureControlsService.savedArchive=null;
+        store.delete(x.file);links().edit().remove(x.id).apply();if(x.file.equals(CaptureControlsService.savedArchive))CaptureControlsService.savedArchive=null;
         Set<String> copies=new HashSet<>(getPreferences(0).getStringSet("forget",Collections.emptySet()));
         copies.add(x.pkg+"|"+x.mode+"|"+inUse);getPreferences(0).edit().putStringSet("forget",copies).commit();
         forgetDeleted(service);
@@ -319,13 +406,16 @@ public final class MainActivity extends Activity {
         if(s.active||collecting||CaptureControlsService.saving||CaptureControlsService.alive){showMessage(getString(R.string.wait_saving));return;}
         final IExplorer e=service;
         io.execute(()->{try{
-            store.wipe();
-            File[] temporary=getCacheDir().listFiles((dir,name)->name.startsWith("export-review-"));if(temporary!=null)for(File f:temporary)f.delete();
+            store.wipe();links().edit().clear().apply();
+            File[] temporary=getCacheDir().listFiles((dir,name)->name.startsWith("export-review-")||temporaryVideo(name));if(temporary!=null)for(File f:temporary)f.delete();
             CaptureControlsService.savedArchive=null;
             boolean engineToo=e!=null&&e.clear();
             handler.post(()->{s.archive=null;s.reference=null;s.resumeInfo="";exportFile=null;finishedId=currentSession;home();showMessage(getString(engineToo?R.string.all_deleted:R.string.all_deleted_not_engine));});
         }catch(Exception ex){showMessage(ex.getMessage());}});
     }
+
+    /** Videos being recorded or watched; they only live in the cache while that lasts. */
+    private static boolean temporaryVideo(String name){return name.startsWith(VideoPane.PREFIX)||name.equals("recording.mp4")||name.equals("recording.png");}
 
     // ---------- export ----------
     private void reviewExport(File file){
@@ -335,6 +425,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==ASK_OVERLAY){overlayAnswered();return;}
         if(request!=PICK_DESTINATION)return;
         final File source=exportFile;exportFile=null;if(source==null)return;
         if(result!=RESULT_OK||data==null||data.getData()==null){source.delete();return;}
