@@ -41,6 +41,10 @@
     <string name="observe_hint_notification">You move around the app and choose each capture from the notification. APK Explorer taps nothing. It notes what you tap and what happens next, never what you type.</string>
     <string name="auto_run">Automatic run</string>
     <string name="resume_run">Resume %1$s</string>
+    <string name="recover_title">Unsaved %1$s session</string>
+    <string name="recover_body">It was cut short before it was saved. It has %1$s.</string>
+    <string name="recover_action">Recover and save</string>
+    <string name="recovering">Recovering the session…</string>
     <string name="active_observe">Move around %1$s. On the floating button: one tap captures, two make a long capture, three record a video. Hold it for the menu.</string>
     <string name="active_observe_notification">Move around %1$s and tap Capture in the notification.</string>
     <string name="trigger_hint">1 tap: capture. 2: long capture. 3: video. Hold: menu.</string>
@@ -229,7 +233,7 @@
     <string name="delete_all_body">All sessions and their captures will be deleted from this phone. The ZIPs you exported stay where you saved them. This cannot be undone.</string>
     <string name="delete_all_action">Delete everything</string>
     <string name="all_deleted">Everything was deleted.</string>
-    <string name="all_deleted_not_engine">Your sessions were deleted. A working copy of the last run may remain: connect Shizuku and delete again to remove it.</string>
+    <string name="all_deleted_not_engine">Your sessions were deleted. A working copy may remain: it goes away when Shizuku connects again.</string>
     <string name="privacy">Privacy</string>
     <string name="about">About</string>
     <string name="about_body">Free and open source, under the MIT licence. It has no internet access, ads or accounts: captures stay on this phone until you export them.</string>

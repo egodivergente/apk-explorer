@@ -68,6 +68,17 @@ public final class ExplorerService extends IExplorer.Stub {
         String pkg=Engine.lastResumablePackage();
         return pkg.isEmpty() ? "" : pkg+"|"+Engine.resumable(pkg);
     }
+    /** "package|when it started|captures" of the latest manual session that never got to the app, or "". */
+    public synchronized String recoverable() { return busy() ? "" : Engine.recoverable(new File(Engine.ROOT)); }
+    /** Makes that session the current one, ended, so exportZip() gives it. "" or why it cannot be done. */
+    public synchronized String recover(String pkg,long started) {
+        if(busy()) return alreadyRunning();
+        // The engine that made it may still be closing it, or an agent may be running another one.
+        try(EngineLock free=EngineLock.tryAcquire(new File(EngineLock.PATH))) { if(free==null) return Txt.t("Otra sesión se está cerrando o sigue en marcha. Inténtalo en unos segundos.","Another session is closing or still running. Try again in a few seconds."); engine=Engine.recover(context,new File(Engine.ROOT),pkg,started); return ""; }
+        catch(Exception e){return Txt.t("No se pudo recuperar la sesión: ","The session couldn't be recovered: ")+e.getMessage();}
+    }
+    /** The app has saved that manual session: it is not offered again. */
+    public synchronized void kept(String pkg,long started) { Engine.kept(new File(Engine.ROOT),pkg,started); }
     public String status() { Engine e=engine; return e==null ? noSession() : e.status; }
     public String statusData() {
         Engine e=engine;

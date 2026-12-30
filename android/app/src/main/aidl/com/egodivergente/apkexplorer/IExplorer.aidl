@@ -22,4 +22,7 @@ interface IExplorer {
     String videoResult() = 17;
     String capabilities(String packageName) = 18;
     String startAudit(String request) = 19;
+    String recoverable() = 20;
+    String recover(String packageName, long started) = 21;
+    void kept(String packageName, long started) = 22;
 }

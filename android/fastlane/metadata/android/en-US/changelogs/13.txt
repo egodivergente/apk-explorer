@@ -1,0 +1,5 @@
+• Full audit: goes through an app and lists its issues by severity and screen.
+• Floating button while you browse: one tap captures, two make a long capture, three record a silent video.
+• No maximum when you capture; for the automatic run, you choose it.
+• If a manual session is cut short, you can recover and save it.
+• The technical export notes what was tapped and what happened next.

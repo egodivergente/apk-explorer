@@ -1,0 +1,5 @@
+• Auditoría completa: recorre una app y enumera sus incidencias por gravedad y pantalla.
+• Botón flotante al navegar tú: un toque captura, dos hacen una captura larga y tres graban un vídeo sin sonido.
+• Al capturar tú no hay máximo; en el recorrido automático lo eliges tú.
+• Si una sesión manual se corta, puedes recuperarla y guardarla.
+• La exportación técnica anota qué se pulsó y qué pasó después.

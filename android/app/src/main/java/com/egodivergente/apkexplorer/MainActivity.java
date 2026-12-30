@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
             service=engine;CaptureControlsService.engine=engine;connecting=false;statusFailures=0;handler.removeCallbacks(giveUp);
             String language=getResources().getConfiguration().getLocales().get(0).getLanguage();
             io.execute(()->{try{engine.language(language);}catch(Exception ignored){}forgetDeleted(engine);});
-            home();refreshResume();
+            home();refreshResume();refreshRecover();
         }
         public void onServiceDisconnected(ComponentName name){lostEngine();}
     };
@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
     }
     private void lostEngine(){
         if(destroyed)return;
-        service=null;CaptureControlsService.engine=null;connecting=false;s.active=false;s.resumeInfo="";
+        service=null;CaptureControlsService.engine=null;connecting=false;s.active=false;s.resumeInfo=s.recoverInfo="";
         home();showMessage(getString(R.string.link_lost));
     }
 
@@ -153,6 +153,7 @@ public final class MainActivity extends Activity {
         public void history(){showHistory();}
         public void compare(){if(s.reference!=null&&s.archive!=null&&!s.reference.equals(s.archive))ComparisonView.show(MainActivity.this,s.reference,s.archive);else showMessage(getString(R.string.compare_needs_after));}
         public void resume(){plain();confirmAutomatic("resume");}
+        public void recover(){recoverManual();}
         public void wipe(){deleteEverything();}
         public SessionStore.Session session(File file){return store.session(file);}
         public void audit(String scope,int count){if(scope.equals("explore"))limit(count);MainActivity.this.audit(scope,scope.equals("replay")?count:1,scope.equals("replay")?s.reference:null);}
@@ -333,7 +334,7 @@ public final class MainActivity extends Activity {
             if(id.equals(CaptureControlsService.savedSession)){
                 finishedId=id;s.message=CaptureControlsService.lastError.isEmpty()?next:CaptureControlsService.lastError;
                 if(CaptureControlsService.savedArchive!=null){s.archive=CaptureControlsService.savedArchive;linked(s.archive,data);s.page=pageAfter(data);}
-                refreshResume();home();return;
+                refreshResume();refreshRecover();home();return;
             }
             if(!CaptureControlsService.alive&&!collecting)retrieveLatest();
         }
@@ -342,6 +343,29 @@ public final class MainActivity extends Activity {
     /** A repeated run is made to be compared; any other session is made to be looked at. */
     private String pageAfter(JSONObject data){return data.optString("mode").equals("replay")&&!data.optBoolean("audit")&&s.reference!=null?"compare":"results";}
     private void refreshResume(){final IExplorer e=service;if(e!=null)io.execute(()->{try{String value=e.resumable();handler.post(()->{if(value.equals(s.resumeInfo))return;s.resumeInfo=value;if(!s.active)home();});}catch(Exception ignored){}});}
+    /** Manual sessions that were cut short. One that did reach the app, but could not be told to the engine, is told now. */
+    private void refreshRecover(){if(destroyed)return;final IExplorer e=service;if(e!=null)io.execute(()->{try{
+        String value=e.recoverable();
+        for(int i=0;i<50&&!value.isEmpty();i++){
+            String[] p=value.split("\\|");long started=Long.parseLong(p[1]);
+            if(!store.hasManual(p[0],started))break;
+            e.kept(p[0],started);value=e.recoverable();
+        }
+        final String found=value;
+        handler.post(()->{if(e!=service||found.equals(s.recoverInfo))return;s.recoverInfo=found;if(!s.active)home();});
+    }catch(Exception ex){android.util.Log.w("APKExplorer","recoverable: "+ex);}});}
+    /** The engine turns the cut session into its latest one, and from there it is saved like any other. */
+    private void recoverManual(){
+        final IExplorer e=service;final String[] p=s.recoverInfo.split("\\|");
+        if(e==null||p.length<3||s.active)return;
+        if(collecting||CaptureControlsService.saving||CaptureControlsService.alive){showMessage(getString(R.string.wait_saving));return;}
+        plain();s.recoverInfo="";s.message=getString(R.string.recovering);home();
+        io.execute(()->{
+            String problem;try{problem=e.recover(p[0],Long.parseLong(p[1]));}catch(Exception ex){problem=getString(R.string.link_lost);}
+            final String why=problem;
+            handler.post(()->{if(destroyed)return;if(why.isEmpty())retrieveLatest();else{showMessage(why);refreshRecover();}});
+        });
+    }
     private void retrieveLatest(){
         final IExplorer e=service;if(e==null){showMessage(getString(R.string.retrieve_needs_engine));return;}
         if(collecting)return;collecting=true;
@@ -354,10 +378,11 @@ public final class MainActivity extends Activity {
                 if(!id.isEmpty()&&data.optInt("captures")==0){CaptureControlsService.savedSession=id;CaptureControlsService.savedArchive=null;handler.post(()->{finishedId=id;home();showMessage(data.optString("message"));});return;}
                 ParcelFileDescriptor pipe=e.exportZip();if(pipe==null)throw new IOException(getString(R.string.nothing_to_retrieve));
                 try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipe)){found=store.importArchive(in);}
+                CaptureControlsService.settle(e,store,found);
             }
             CaptureControlsService.savedSession=id;CaptureControlsService.savedArchive=found;
-            handler.post(()->{finishedId=id;s.archive=found;linked(found,data);s.page=pageAfter(data);home();});
-        }catch(Exception ex){handler.post(()->finishedId=currentSession);showMessage(ex.getMessage());}finally{collecting=false;}});
+            handler.post(()->{if(s.message.equals(getString(R.string.recovering)))s.message=data.optString("message");finishedId=id;s.archive=found;linked(found,data);s.page=pageAfter(data);home();});
+        }catch(Exception ex){handler.post(()->finishedId=currentSession);showMessage(ex.getMessage());}finally{collecting=false;handler.post(this::refreshRecover);}});
     }
 
     // ---------- sessions ----------
@@ -386,18 +411,20 @@ public final class MainActivity extends Activity {
         boolean inUse=store.latestOfKind(x);
         store.delete(x.file);links().edit().remove(x.id).apply();if(x.file.equals(CaptureControlsService.savedArchive))CaptureControlsService.savedArchive=null;
         Set<String> copies=new HashSet<>(getPreferences(0).getStringSet("forget",Collections.emptySet()));
-        copies.add(x.pkg+"|"+x.mode+"|"+inUse);getPreferences(0).edit().putStringSet("forget",copies).commit();
+        copies.add(x.pkg+"|"+x.mode+"|"+inUse+"|"+x.createdAt);getPreferences(0).edit().putStringSet("forget",copies).commit();
         forgetDeleted(service);
         File latest=store.latest(),ref=store.reference();
         handler.post(()->{if(x.file.equals(s.archive))s.archive=latest;s.reference=ref;home();refreshResume();showMessage(getString(R.string.session_deleted));});
     }catch(Exception e){showMessage(e.getMessage());}});}
     /** The engine's copy of a deleted session goes too: now, or the next time Shizuku is connected, before anything else runs. */
     private void forgetDeleted(IExplorer engine){
+        // Once, whatever comes of it: tried again later it could take a session made since then.
+        if(engine!=null&&getPreferences(0).getBoolean("wipe",false))try{engine.clear();getPreferences(0).edit().remove("wipe").commit();}catch(Exception ignored){}
         Set<String> copies=getPreferences(0).getStringSet("forget",Collections.emptySet()),left=new HashSet<>();
         if(engine==null||copies.isEmpty())return;
         for(String copy:copies){
-            String[] p=copy.split("\\|",3);
-            try{if(p.length==3&&!engine.forget(p[0],p[1],Boolean.parseBoolean(p[2])))left.add(copy);}catch(Exception e){left.add(copy);}
+            String[] p=copy.split("\\|");
+            try{if(p.length==4&&p[1].equals("observe"))engine.kept(p[0],Long.parseLong(p[3]));if(p.length>=3&&!engine.forget(p[0],p[1],Boolean.parseBoolean(p[2])))left.add(copy);}catch(Exception e){left.add(copy);}
         }
         getPreferences(0).edit().putStringSet("forget",left).commit();
     }
@@ -409,8 +436,9 @@ public final class MainActivity extends Activity {
             store.wipe();links().edit().clear().apply();
             File[] temporary=getCacheDir().listFiles((dir,name)->name.startsWith("export-review-")||temporaryVideo(name));if(temporary!=null)for(File f:temporary)f.delete();
             CaptureControlsService.savedArchive=null;
-            boolean engineToo=e!=null&&e.clear();
-            handler.post(()->{s.archive=null;s.reference=null;s.resumeInfo="";exportFile=null;finishedId=currentSession;home();showMessage(getString(engineToo?R.string.all_deleted:R.string.all_deleted_not_engine));});
+            boolean engineToo=false;try{engineToo=e!=null&&e.clear();}catch(Exception ignored){}
+            getPreferences(0).edit().putBoolean("wipe",!engineToo).commit();final boolean all=engineToo;
+            handler.post(()->{s.archive=null;s.reference=null;s.resumeInfo=s.recoverInfo="";exportFile=null;finishedId=currentSession;home();showMessage(getString(all?R.string.all_deleted:R.string.all_deleted_not_engine));});
         }catch(Exception ex){showMessage(ex.getMessage());}});
     }
 

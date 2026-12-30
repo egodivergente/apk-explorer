@@ -37,6 +37,10 @@
     <string name="observe_hint_notification">Tú te mueves por la app y eliges cada captura desde la notificación. APK Explorer no pulsa nada. Anota lo que tocas y qué pasa después, nunca lo que escribes.</string>
     <string name="auto_run">Recorrido automático</string>
     <string name="resume_run">Seguir con %1$s</string>
+    <string name="recover_title">Sesión sin guardar de %1$s</string>
+    <string name="recover_body">Se cortó antes de guardarse. Quedan %1$s.</string>
+    <string name="recover_action">Recuperar y guardar</string>
+    <string name="recovering">Recuperando la sesión…</string>
     <string name="active_observe">Muévete por %1$s. En el botón flotante, un toque captura, dos hacen una captura larga y tres graban un vídeo. Mantenlo pulsado para ver el menú.</string>
     <string name="active_observe_notification">Muévete por %1$s y pulsa Capturar en la notificación.</string>
     <string name="trigger_hint">1 toque: captura. 2: captura larga. 3: vídeo. Mantener: menú.</string>
@@ -222,7 +226,7 @@
     <string name="delete_all_body">Se borrarán de este móvil todas las sesiones y sus capturas. Los ZIP que hayas exportado siguen donde los guardaste. No se puede deshacer.</string>
     <string name="delete_all_action">Borrar todo</string>
     <string name="all_deleted">Todo borrado.</string>
-    <string name="all_deleted_not_engine">Tus sesiones están borradas. Puede quedar una copia de trabajo del último recorrido: conecta Shizuku y vuelve a borrar para quitarla.</string>
+    <string name="all_deleted_not_engine">Tus sesiones están borradas. Puede quedar una copia de trabajo: se quitará al volver a conectar Shizuku.</string>
     <string name="privacy">Privacidad</string>
     <string name="about">Acerca de</string>
     <string name="about_body">Gratis y de código abierto, con licencia MIT. No tiene acceso a internet, anuncios ni cuentas: las capturas se quedan en este móvil hasta que tú las exportas.</string>

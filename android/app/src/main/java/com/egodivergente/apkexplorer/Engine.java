@@ -97,6 +97,10 @@ public final class Engine implements Runnable {
     private ImageReader reader;
     private int displayId=-1;
     private long diskBytes, startedAt, elapsedBefore;
+    /** Rebuilt from its folder after the engine that made it was gone: its clock stays where that one left it. */
+    private boolean recovered;
+    /** The working folder is this session's. Until then it may hold another one that must not be written over. */
+    private boolean ownsFolder;
     private double settleTotal, settleMax; private int settleCount;
     private String component="", resultReason="";
     /** What was done in the app and what was seen next (interactions.json). */
@@ -212,6 +216,92 @@ public final class Engine implements Runnable {
         return best;
     }
 
+    // ---------- manual sessions nobody saved ----------
+    /** The folder of the last manual session of an app and those set aside when another one started. */
+    private static List<File> manualFolders(File root,String packageName){
+        File[] found=ActionPolicy.validPackage(packageName)?new File(root,packageName).listFiles((parent,name)->name.matches("observe(-\\d+)?")):null;
+        return found==null?new ArrayList<>():Arrays.asList(found);
+    }
+    /** What a manual session left written, only while the app has not kept it and there is something to get back; else null. */
+    static JSONObject unsaved(File folder){
+        File f=new File(folder,"session.json");
+        if(!f.isFile())return null;
+        try{
+            JSONObject o=new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8));
+            JSONObject about=o.optJSONObject("report");
+            return about!=null&&"observe".equals(about.optString("mode"))&&about.optLong("started_at")>0&&whole(folder,o)>0?o:null;
+        }catch(Exception e){return null;}
+    }
+    /** Captures with all their files in place. */
+    private static int whole(File folder,JSONObject o)throws JSONException{
+        JSONArray all=o.getJSONObject("model").getJSONArray("screens");JSONObject meta=o.optJSONObject("capture_meta");int n=0;
+        for(int i=0;i<all.length();i++){JSONObject s=all.getJSONObject(i);if(s.optBoolean("captured")&&whole(folder,s.optString("image"),s.optString("xml"),meta==null?null:meta.optJSONObject(s.optString("id"))))n++;}
+        return n;
+    }
+    private static boolean whole(File folder,String image,String xml,JSONObject about){
+        String video=about==null?"":about.optString("video");
+        return !image.isEmpty()&&!xml.isEmpty()&&whole(folder,image)&&whole(folder,xml)&&(video.isEmpty()||whole(folder,video));
+    }
+    /** A phone that went off at once may leave a file without anything in it. */
+    private static boolean whole(File folder,String name){return new File(folder,name).length()>0;}
+    /** "package|when it started|captures" of the latest manual session that was never saved, or "". */
+    static String recoverable(File root){
+        String[] apps=root.list();String best="";long last=0;
+        if(apps!=null)for(String app:apps)for(File f:manualFolders(root,app)){
+            JSONObject o=unsaved(f);
+            if(o==null||o.optJSONObject("report").optLong("started_at")<=last)continue;
+            last=o.optJSONObject("report").optLong("started_at");
+            try{best=app+"|"+last+"|"+whole(f,o);}catch(JSONException e){best="";}
+        }
+        return best;
+    }
+    /** That session, ended and ready to be exported. It touches neither the app nor any display. */
+    static Engine recover(Context ctx,File root,String packageName,long started)throws Exception{
+        for(File f:manualFolders(root,packageName)){
+            JSONObject o=unsaved(f);
+            if(o==null||o.getJSONObject("report").optLong("started_at")!=started)continue;
+            Engine e=new Engine(ctx,packageName,o.getJSONObject("report").optString("session_id"),true).inFolder(f);
+            e.rebuild(o);
+            return e;
+        }
+        throw new IOException(Txt.t("Esa sesión ya no está.","That session is no longer there."));
+    }
+    /** The app has its own copy of that session: from now on this one is like any other working copy. */
+    static void kept(File root,String packageName,long started){
+        for(File f:manualFolders(root,packageName)){
+            JSONObject o=unsaved(f);
+            if(o!=null&&o.optJSONObject("report").optLong("started_at")==started)new File(f,"session.json").delete();
+        }
+    }
+    private void rebuild(JSONObject o)throws Exception{
+        recovered=true;
+        model=ExplorationModel.fromJson(o.getJSONObject("model"));
+        JSONObject about=o.getJSONObject("report"),meta=o.optJSONObject("capture_meta"),steps=o.optJSONObject("capture_step"),env=about.optJSONObject("environment");
+        for(Iterator<String> it=about.keys();it.hasNext();){String k=it.next();report.put(k,about.get(k));}
+        int lost=0;
+        for(ExplorationModel.Screen s:model.screens.values()){
+            if(!s.captured)continue;
+            JSONObject d=meta==null?null:meta.optJSONObject(s.id);
+            if(!whole(dir,s.image,s.xml,d)){s.captured=false;lost++;continue;}
+            if(d!=null)captureMeta.put(s.id,d);
+            captureStep.put(s.id,steps==null?0:steps.optInt(s.id));
+        }
+        startedAt=about.optLong("started_at");elapsedBefore=o.optLong("elapsed_ms");
+        captureRequests=o.optInt("capture_requests");captureRejected=o.optInt("capture_rejected");scrolls=o.optInt("scrolls");
+        settleTotal=o.optDouble("settle_total",0);settleMax=o.optDouble("settle_max",0);settleCount=o.optInt("settle_count");
+        if(env!=null){screenW=env.optInt("width",W);screenH=env.optInt("height",H);}
+        log=new InteractionLog(true);
+        if(!log.recover(o.optJSONObject("interactions"),name->whole(dir,name)))model.warn(Txt.t("No se pudo recuperar el registro de lo pulsado","The record of what was pressed could not be recovered"),model.current);
+        if(lost>0)model.warn(Txt.t("Capturas a las que les faltaba algún archivo: ","Captures with some file missing: ")+lost,model.current);
+        if(o.optBoolean("audit"))auditTrouble(Txt.t("auditoría","audit"),new IOException(Txt.t("la sesión se cortó antes de analizarla; solo se recuperan las capturas","the session was cut short before it was studied; only the captures are recovered")));
+        // One that did end, and only missed being saved, keeps its own ending.
+        if(report.optString("status").isEmpty())report.put("status","finished_partial").put("terminal_reason",Txt.t("la sesión se cortó y se recuperó lo capturado","the session was cut short and what it had was recovered"));
+        report.put("recovered",true);
+        resultReason=model.stopReason=report.optString("terminal_reason");
+        shownCaptures=model.capturedCount();shownActions=scrolls;captureClosed=true;
+        status=finalStatus(report.optString("status"));state="finished";running=false;
+    }
+
     static String refused(String why){return Txt.t(REFUSED_ES,REFUSED_EN)+why;}
     static boolean isRefusal(String answer){return answer!=null&&(answer.startsWith(REFUSED_ES)||answer.startsWith(REFUSED_EN));}
     /** A new screen was stored. Neither a refusal nor "already captured" counts. */
@@ -221,14 +311,15 @@ public final class Engine implements Runnable {
     static boolean clearAll(){File root=new File(ROOT);deleteTree(root);return !root.exists();}
     /**
      * Removes the working copy of a session the person deleted. The copy in use belongs to the latest session of each kind;
-     * the ones set aside are older and nothing reads them, so they go in any case.
+     * the ones set aside are older and nothing reads them, so they go in any case. A manual session that was never saved is
+     * another one, not the deleted one: it stays.
      */
     static boolean forget(File root,String packageName,String mode,boolean latest){
         if(!ActionPolicy.validPackage(packageName))return false;
         String folder=folder(mode);File parent=new File(root,packageName);
         File[] copies=parent.listFiles((dir,name)->name.matches(folder+"-\\d+")||latest&&name.equals(folder));
         boolean clean=true;
-        if(copies!=null)for(File f:copies){deleteTree(f);clean&=!f.exists();}
+        if(copies!=null)for(File f:copies){if(unsaved(f)!=null)continue;deleteTree(f);clean&=!f.exists();}
         String[] left=parent.list();if(left!=null&&left.length==0)parent.delete();
         return clean;
     }
@@ -749,11 +840,14 @@ public final class Engine implements Runnable {
     private void save(boolean complete){
         try{
             JSONObject o=new JSONObject().put("package",pkg).put("model",model.toJson()).put("route",route).put("complete",complete).put("max",limit)
-                .put("elapsed_ms",elapsedBefore+System.currentTimeMillis()-startedAt).put("capture_step",new JSONObject(captureStep))
+                .put("elapsed_ms",clock()).put("capture_step",new JSONObject(captureStep))
                 .put("component",component).put("interactions",log.saved(pkg));
             if(audit)o.put("audit",true);
+            // A manual session is never gone on with, so what it takes to export it as it was goes along.
+            if(observe)o.put("report",report).put("capture_meta",new JSONObject(captureMeta)).put("capture_requests",captureRequests).put("capture_rejected",captureRejected)
+                .put("scrolls",scrolls).put("settle_total",settleTotal).put("settle_max",settleMax).put("settle_count",settleCount);
             File tmp=new File(dir,"session.tmp");
-            try(FileOutputStream out=new FileOutputStream(tmp)){out.write(o.toString().getBytes(StandardCharsets.UTF_8));}
+            try(FileOutputStream out=new FileOutputStream(tmp)){out.write(o.toString().getBytes(StandardCharsets.UTF_8));if(observe)out.getFD().sync();}
             if(!tmp.renameTo(new File(dir,"session.json")))throw new IOException(Txt.t("no se pudo sustituir el archivo","the file could not be replaced"));
         }catch(Exception e){model.warn(Txt.t("No se pudo guardar la sesión: ","The session could not be saved: ")+human(e),model.current);}
     }
@@ -761,11 +855,11 @@ public final class Engine implements Runnable {
         if(!dir.exists()){if(!dir.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+dir);return;}
         String[] existing=dir.list();
         if(existing!=null&&existing.length>0){
-            // The session being replaced is set aside, never deleted; copies older than that one are not kept.
+            // The session being replaced is set aside, never deleted; copies older than that one are not kept, unless they hold a manual session nobody saved.
             File[] older=dir.getParentFile().listFiles((parent,name)->name.matches(java.util.regex.Pattern.quote(dir.getName())+"-\\d+"));
             File aside=new File(dir.getParentFile(),dir.getName()+"-"+System.currentTimeMillis());
             if(!dir.renameTo(aside))throw new IOException(Txt.t("No se pudo apartar la sesión anterior","The previous session could not be set aside"));
-            if(older!=null)for(File f:older)deleteTree(f);
+            if(older!=null)for(File f:older)if(unsaved(f)==null)deleteTree(f);
             if(!dir.mkdirs())throw new IOException(Txt.t("No se pudo crear ","Could not create ")+dir);
         }
     }
@@ -831,6 +925,7 @@ public final class Engine implements Runnable {
             try{packageInfo=context.getPackageManager().getPackageInfo(pkg,0);}catch(android.content.pm.PackageManager.NameNotFoundException e){throw new IOException(Txt.t("App no instalada: ","App not installed: ")+pkg);}
             report.put("app_version",packageInfo.versionName).put("app_version_code",packageInfo.getLongVersionCode());
             if(replay==null&&resume)loadSession();else prepareFresh();
+            ownsFolder=true;
             if(audit)measure(packageInfo);
             if(observe)openObserve();else open();
             log.size(screenW,screenH);
@@ -852,7 +947,7 @@ public final class Engine implements Runnable {
                 report.put("status",result);
                 if(resultReason.isEmpty())resultReason=model.stopReason;
                 report.put("terminal_reason",AuditReport.terminalReason(result,resultReason));
-                if(replay==null&&!observe)save(result.equals("finished_complete"));
+                if(replay==null&&ownsFolder)save(result.equals("finished_complete"));
             }catch(Exception ignored){}
             failPendingCapture(refused(Txt.t("la observación terminó","observing has ended")));
             shownCaptures=replay!=null?replayStates.size():model.capturedCount();shownActions=observe?scrolls:replay!=null?route.length():model.actionsDone;
@@ -1270,6 +1365,8 @@ public final class Engine implements Runnable {
             catch(IOException e){answer=refused(human(e));model.error(answer,model.current);}
             if(isRefusal(answer))captureRejected++;
             lastCapture=answer;shownCaptures=model.capturedCount();
+            // Before answering: whatever the person is told is saved can be recovered even if the engine dies right after.
+            if(!isRefusal(answer))save(false);
             synchronized(captureLock){if(pendingCapture==r)pendingCapture=null;}
             r.result=answer;r.done.countDown();
             waitingStatus();
@@ -1338,7 +1435,7 @@ public final class Engine implements Runnable {
     private static final long LOOK_RECORDING_MS=600, LOOK_AGAIN_MS=250, LOOK_FAILED_MS=1500;
 
     /** Milliseconds of the session, those of the runs before this one included. */
-    private long clock(){return elapsedBefore+System.currentTimeMillis()-startedAt;}
+    private long clock(){return recovered?elapsedBefore:elapsedBefore+System.currentTimeMillis()-startedAt;}
     private static boolean settled(Obs o){return o.verdict==StabilityTracker.Verdict.STABLE||o.verdict==StabilityTracker.Verdict.STABLE_ANIMATING;}
     private boolean hasApp(List<ActionPolicy.Win> wins){for(ActionPolicy.Win w:wins)if(pkg.equals(w.pkg))return true;return false;}
     /** One look as the interaction log keeps it. Of whatever is not the audited app it only says that the app is not in front. */
@@ -1751,7 +1848,7 @@ public final class Engine implements Runnable {
     private AuditReport.Meta meta(){
         AuditReport.Meta m=new AuditReport.Meta();
         m.pkg=pkg;m.appVersion=report.optString("app_version");m.device=android.os.Build.MODEL+" · Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")";
-        m.status=report.optString("status");m.stopReason=model.stopReason;m.durationMs=elapsedBefore+System.currentTimeMillis()-startedAt;
+        m.status=report.optString("status");m.stopReason=model.stopReason;m.durationMs=clock();
         m.captureLimit=limit;m.resumed=report.optBoolean("resumed");m.mode=mode();
         m.settleSamples=settleCount;m.avgSettleMs=settleCount==0?0:settleTotal/settleCount;m.maxSettleMs=settleMax;
         m.captureRequests=captureRequests;m.captureRejected=captureRejected;

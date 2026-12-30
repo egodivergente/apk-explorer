@@ -2,7 +2,7 @@
 
 Versiones de la app Android. La herramienta de PC y el plugin para agentes se publican con el código.
 
-## Sin publicar
+## 1.2.0 (2026-12-30)
 
 - **Auditoría completa**, un botón nuevo en Explorar. Recorre la app sola, contigo al mando o repitiendo una ruta, y saca una lista de incidencias por severidad y pantalla. Qué mide y qué no, en [AUDITS.md](AUDITS.md).
   - Cada incidencia trae sus pasos, la captura, lo que se esperaba, lo que se vio y cuánta seguridad hay. Se puede repetir, comparar con otra auditoría y exportar.
@@ -25,6 +25,7 @@ Versiones de la app Android. La herramienta de PC y el plugin para agentes se pu
   - No guarda lo que escribes ni sale en la exportación sin datos técnicos. De las pantallas que dejas fuera no se dice nada.
 - El botón necesita el permiso «Mostrar sobre otras aplicaciones»; sin él, la notificación sirve para capturar y terminar, como antes, pero no hay captura larga ni vídeo.
 - **Límites según el modo.** Al capturar tú, con el botón o la notificación, no hay máximo: imágenes, capturas largas y vídeos se suman hasta que pulsas «Finalizar y guardar». En el recorrido automático escribes el máximo que quieras (8, 15, 125…) en lugar de elegir entre 6, 12 y 20, y se respeta también al reanudar y desde MCP. Si falta espacio en el móvil, se avisa y se conserva lo guardado.
+- **Recuperar y guardar.** Si una sesión de **Capturar mientras navego** se corta antes de guardarse, por ejemplo porque Android cierra Shizuku, Explorar te ofrece recuperarla al volver a conectar: capturas, capturas largas, vídeos y el registro de lo pulsado hasta la última. Cada captura queda a salvo en cuanto se confirma. No sirve para sesiones que se cortaron con una versión anterior, y de una auditoría cortada se recuperan las capturas, no el análisis.
 - Con el botón flotante, la app elegida se abre sola al empezar.
 - Al terminar una captura manual ya no queda la notificación, y cerrar APK Explorer desde recientes también la termina y guarda.
 - El recorrido automático ya no corta las letras de las apps hechas con React Native: la pantalla virtual usa la densidad del móvil. Las capturas siguen midiendo 720×1600.

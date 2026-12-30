@@ -423,7 +423,23 @@ final class InteractionLog {
     synchronized JSONObject saved(String pkg) {
         JSONObject ids = new JSONObject();
         for (Map.Entry<String, JSONObject> e : known.entrySet()) put(ids, e.getKey(), e.getValue().optString("id"));
-        return put(json(pkg, null), "identities", ids);
+        JSONObject o = put(json(pkg, null), "identities", ids);
+        // A manual log goes on being written by other threads while this one is stored.
+        try { return manual ? new JSONObject(o.toString()) : o; } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+    /**
+     * The log of a session that is over, as it was: nothing goes on from it. False when it had to be left behind.
+     * @param there whether a file of the session is still in its folder; what points to one that is not is taken out
+     */
+    synchronized boolean recover(JSONObject o, java.util.function.Predicate<String> there) {
+        restore(o);
+        resumed = false;
+        JSONObject cover = o == null ? null : o.optJSONObject("coverage");
+        if (cover != null) { taps = cover.optInt("taps_observed"); changes = cover.optInt("changes_without_action"); }
+        for (JSONObject s : states) if (s.has("image") && !(there.test(s.optString("image")) && (!s.has("xml") || there.test(s.optString("xml"))))) { s.remove("image"); s.remove("xml"); }
+        for (JSONObject i : list) if (i.has("video") && (i.optJSONObject("video") == null || !there.test(i.optJSONObject("video").optString("file")))) i.remove("video");
+        JSONArray had = o == null ? null : o.optJSONArray("interactions");
+        return had != null && had.length() == list.size();
     }
     /** Goes on from a saved log. One that cannot be trusted is left behind: the session does not depend on it. */
     synchronized void restore(JSONObject o) {

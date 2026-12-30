@@ -127,6 +127,12 @@ public final class SessionStore {
         return true;
     }
 
+    /** The manual session of that app that started at that moment is already here. */
+    public synchronized boolean hasManual(String pkg,long started){
+        for(Session o:list())if(o.pkg.equals(pkg)&&o.mode.equals("observe")&&o.createdAt==started)return true;
+        return false;
+    }
+
     public synchronized File latest(){List<Session> all=list();return all.isEmpty()?null:all.get(0).file;}
 
     public synchronized File byId(String id){

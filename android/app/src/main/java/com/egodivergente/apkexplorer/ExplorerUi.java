@@ -27,7 +27,7 @@ final class ExplorerUi {
     interface Events {
         void navigate(String page); void choose(String pkg); void limit(int count); void connect();
         void start(boolean manual); void repeat(); void stop(); void gallery(); void retrieve();
-        void export(boolean before); void save(); void resume(); void history(); void compare(); void wipe(); void floating();
+        void export(boolean before); void save(); void resume(); void recover(); void history(); void compare(); void wipe(); void floating();
         SessionStore.Session session(File file);
         /** A full audit: {@code scope} is observe, explore or replay; {@code count} the maximum of captures of an automatic one, or how many times a repeated one goes round. */
         void audit(String scope,int count); void seeAudit(boolean compare);
@@ -37,7 +37,7 @@ final class ExplorerUi {
 
     /** Everything the screen shows; the activity owns it and draws again when it changes. */
     static final class State {
-        String page="explore", pkg="", target="", resumeInfo="", mode="", message="";
+        String page="explore", pkg="", target="", resumeInfo="", recoverInfo="", mode="", message="";
         int limit=CaptureLimit.INITIAL, scroll;
         /** Whether Android lets the capture button float, and whether the person chose to go without it. */
         boolean active, floating, declined, audit, analyzing;
@@ -123,6 +123,13 @@ final class ExplorerUi {
         if(s.active&&s.analyzing){text(root,str(R.string.audit_analyzing),16,MUTED);return;}
         if(s.active){text(root,"observe".equals(s.mode)?str(s.floating?R.string.active_observe:R.string.active_observe_notification,name(s.pkg)):str(R.string.active_auto),16,MUTED);if(s.audit)text(root,str(R.string.audit_active,name(s.target.isEmpty()?s.pkg:s.target)),14,MUTED);return;}
         if(s.link!=Link.READY){connection(root);return;}
+        String[] cut=s.recoverInfo.split("\\|");
+        if(cut.length>2){
+            LinearLayout card=card(root);title(card,str(R.string.recover_title,name(cut[0])),18);
+            text(card,str(R.string.recover_body,captures(number(cut[2]))),14,MUTED);
+            button(card,str(R.string.recover_action),false,events::recover).setBackground(touchable(GalleryView.RAISED,18));
+            gap(root,10);
+        }
         button(root,str(R.string.observe_only),true,()->{if(s.pkg.isEmpty())chooseApp();else events.start(true);});
         text(root,str(s.declined?R.string.observe_hint_notification:R.string.observe_hint),14,MUTED);
         button(root,str(R.string.auto_run),false,()->{if(s.pkg.isEmpty())chooseApp();else askLimit(str(R.string.auto_run),R.string.start_run,s.limit,0,n->{events.limit(n);events.start(false);});});

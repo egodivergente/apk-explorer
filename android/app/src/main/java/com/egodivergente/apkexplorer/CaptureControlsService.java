@@ -164,6 +164,12 @@ public final class CaptureControlsService extends Service {
         SessionStore store=SessionStore.forFiles(getFilesDir());
         try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipe)){savedArchive=store.importArchive(in);}
         savedSession=session;lastError="";
+        settle(e,store,savedArchive);
+    }
+    /** Tells the engine that a manual session is already in the app. If it does not get there, the app says it again when it next connects. */
+    static void settle(IExplorer e,SessionStore store,File saved){
+        SessionStore.Session x=store.session(saved);
+        if(x!=null&&x.mode.equals("observe"))try{e.kept(x.pkg,x.createdAt);}catch(Exception ignored){}
     }
 
     // ---------- one capture ----------
