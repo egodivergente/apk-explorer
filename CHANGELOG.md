@@ -29,6 +29,7 @@ Versiones de la app Android. La herramienta de PC y el plugin para agentes se pu
 - Con el botón flotante, la app elegida se abre sola al empezar.
 - Al terminar una captura manual ya no queda la notificación, y cerrar APK Explorer desde recientes también la termina y guarda.
 - El recorrido automático ya no corta las letras de las apps hechas con React Native: la pantalla virtual usa la densidad del móvil. Las capturas siguen midiendo 720×1600.
+- El recorrido automático se atasca menos: abandona una ruta de «Atrás» que deja de funcionar, prueba antes los controles que aún no ha pulsado y anota como bucle los intentos repetidos que no llevan a ningún sitio.
 - `explorer.py --virtual` usa también la densidad del móvil si no indicas `--virtual-size`; ahí las capturas salen al tamaño real de esa pantalla, por ejemplo 1264×2800 a 560 ppp.
 
 ## Plugin para agentes 1.0.0
