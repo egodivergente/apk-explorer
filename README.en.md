@@ -13,7 +13,7 @@
   <img src="android/fastlane/metadata/android/en-US/images/phoneScreenshots/4-exportar.png" width="24%" alt="Reviewing captures before exporting">
 </p>
 
-It was born to review the design of my own apps: see every screen at a glance, compare them before and after a change and spot what is wrong. It works just as well for testing, documenting an app or preparing store screenshots.
+I built it to review the design of my own apps: see every screen at a glance, compare them before and after a change and spot what is wrong. It works just as well for testing, documenting an app or preparing store screenshots.
 
 There are three ways to use it:
 
@@ -25,7 +25,7 @@ There are three ways to use it:
 
 The agent plugin installs with one command: `/plugin install apk-explorer --marketplace egodivergente/apk-explorer` in Claude Code. [Codex, Antigravity and others](MCP.en.md#install-it-as-a-plugin).
 
-> **Full audit**, long captures and video are already in the code but not yet in the 1.1.0 download. They will ship with the next version.
+> **Full audit**, the floating button, long captures, video and unlimited captures are already in the code but not yet in the 1.1.0 download. They will ship with the next version.
 
 ## Download
 

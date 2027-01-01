@@ -91,7 +91,7 @@ python pc/audit.py farm clean sent.json
 ```
 
 - What is sent: your APK, the one of APK Explorer, these scripts and the route. Repeating a route sends the names of its controls; no captures or logs are sent. `--no-private-data` is your statement that the app carries nobody's accounts, keys or data.
-- `plan` gives the most minutes and money. The free trial goes first; if it is not enough, `submit` also asks for `--accept-cost`. The price per minute is a guide ($0.17): check it on the [AWS pricing page](https://aws.amazon.com/device-farm/pricing/) and change it with `--price`.
+- `plan` tells you the maximum minutes and cost. The free trial goes first; if it is not enough, `submit` also asks for `--accept-cost`. The price per minute is a guide ($0.17): check it on the [AWS pricing page](https://aws.amazon.com/device-farm/pricing/) and change it with `--price`.
 - The slow network is chosen with `--network` and belongs to the farm: it does not touch the phone. `--event` adds events and `--scenario`, a condition.
 - `fetch` leaves one folder per phone, in the same layout as a local audit, and compares it. `clean` deletes the files that were sent; the results stay in Device Farm until you delete them there.
 - AWS signs the APKs again: whatever depends on your signature (signing in with Google, for example) may fail there and not on your phone.

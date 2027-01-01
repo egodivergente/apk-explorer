@@ -4,7 +4,7 @@ La app Android de [APK Explorer](../README.md): captura las pantallas de tus app
 
 **Requisitos:** Android 14 o superior y Shizuku en marcha. La app te guía para instalarla e iniciarla. En español e inglés.
 
-> La **Auditoría completa**, la captura larga y el vídeo ya están en el código, pero aún no en la 1.1.0 que se descarga. Llegarán con la próxima versión.
+> La **Auditoría completa**, el botón flotante, la captura larga, el vídeo y las capturas sin límite ya están en el código, pero aún no en la 1.1.0 que se descarga. Llegarán con la próxima versión.
 
 ## Qué hace
 
