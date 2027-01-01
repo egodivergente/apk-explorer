@@ -2,6 +2,8 @@
 
 It reproduces a problem in an app, shows where it is and checks whether the fix worked. Start it from the app, from an AI agent or from the computer; the result is the same. [Leer en español](AUDITS.md).
 
+> It needs build 12 or later. The 1.1.0 download does not include it yet; it will ship with the next version.
+
 | From | How | What it adds |
 |---|---|---|
 | The app | Explore, **Full audit** | Viewer with layers, map, timeline and comparison. |

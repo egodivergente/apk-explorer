@@ -2,6 +2,8 @@
 
 Reproduce un problema de una app, enseña dónde está y comprueba si el arreglo funcionó. Se puede lanzar desde la app, desde un agente de IA o desde el ordenador; el resultado es el mismo. [Read this in English](AUDITS.en.md).
 
+> Necesita la compilación 12 o posterior. La 1.1.0 que se descarga todavía no la incluye; llegará con la próxima versión.
+
 | Desde | Cómo | Qué añade |
 |---|---|---|
 | La app | Explorar, **Auditoría completa** | Visor con capas, mapa, cronología y comparación. |

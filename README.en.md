@@ -25,6 +25,8 @@ There are three ways to use it:
 
 The agent plugin installs with one command: `/plugin install apk-explorer --marketplace egodivergente/apk-explorer` in Claude Code. [Codex, Antigravity and others](MCP.en.md#install-it-as-a-plugin).
 
+> **Full audit**, long captures and video are already in the code but not yet in the 1.1.0 download. They will ship with the next version.
+
 ## Download
 
 **The APK is in the [latest release](https://github.com/egodivergente/apk-explorer/releases/latest).** Android 14 or later and Shizuku. Google Play: coming soon.

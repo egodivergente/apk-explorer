@@ -25,6 +25,8 @@ Hay tres formas de usarlo:
 
 El plugin para agentes se instala con una orden: `/plugin install apk-explorer --marketplace egodivergente/apk-explorer` en Claude Code. [Codex, Antigravity y los demás](MCP.md#instalarlo-como-plugin).
 
+> La **Auditoría completa**, la captura larga y el vídeo ya están en el código, pero aún no en la 1.1.0 que se descarga. Llegarán con la próxima versión.
+
 ## Descargar
 
 **La APK está en la [última versión](https://github.com/egodivergente/apk-explorer/releases/latest).** Android 14 o superior y Shizuku. Google Play: próximamente.

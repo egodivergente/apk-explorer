@@ -4,6 +4,8 @@ La app Android de [APK Explorer](../README.md): captura las pantallas de tus app
 
 **Requisitos:** Android 14 o superior y Shizuku en marcha. La app te guía para instalarla e iniciarla. En español e inglés.
 
+> La **Auditoría completa**, la captura larga y el vídeo ya están en el código, pero aún no en la 1.1.0 que se descarga. Llegarán con la próxima versión.
+
 ## Qué hace
 
 - **Capturar mientras navego:** tú te mueves por la app y tocas el botón flotante en cada pantalla que quieras. Un toque captura, dos hacen una captura larga desplazando el contenido, tres graban un vídeo sin sonido y mantenerlo pulsado abre el menú para terminar o esconder el botón. Si no permites mostrarlo sobre otras aplicaciones, usa **Capturar** en la notificación; la captura larga y el vídeo necesitan el botón. APK Explorer no pulsa nada: solo desplaza, y solo en la captura larga. Si la app no está delante o algo la tapa, no captura.
